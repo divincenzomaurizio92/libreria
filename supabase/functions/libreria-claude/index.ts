@@ -4,6 +4,7 @@
 // Chiave: LIBRERIA_ANTHROPIC_KEY se c'è (per tenere i costi separati), altrimenti ANTHROPIC_API_KEY già usata dall'HUB.
 //  · {azione: "autore", nome, lingua, vostri: [{titolo, numero}]} → { ok, libri: [{titolo, saga, numero, anno, editore, isbn, prezzo, nota}], costo }
 //  · {azione: "scopri", preferiti: [{titolo, autore, voto}], generi: [..], temi: [..], avete: [titoli]}
+//  · {azione: "pagina", immagine: base64 JPEG} → { ok, pagina: numero o null, righe: [testo di ogni riga], costo }   (citazioni: foto della pagina)
 //      → { ok, fonte, settimana, bestseller: [{posizione, titolo, autore, isbn, editore}], amazon: [idem], simili: [{titolo, autore, isbn, editore, simile_a}], costo }   (sezione «Da scoprire», una volta a settimana)
 const SB = Deno.env.get("SUPABASE_URL")!;
 const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type", "Access-Control-Allow-Methods": "POST, OPTIONS" };
@@ -149,6 +150,35 @@ async function scopri(b: any) {
   return { ok: true, fonte: j.fonte ? s(j.fonte, 60) : null, settimana: j.settimana ? s(j.settimana, 60) : null, bestseller: pulisci(j.bestseller), amazon: [], simili: pulisci(j.simili), costo: r.costo };
 }
 
+// Citazioni: la foto di una pagina diventa testo, riga per riga, per scegliere la frase da tenere. Niente ricerche sul web.
+async function pagina(b: any) {
+  const img = String(b.immagine || "");
+  if (!/^[A-Za-z0-9+/=]+$/.test(img) || img.length < 1000 || img.length > 7_000_000) return { ok: false, error: "foto non valida" };
+  const key = Deno.env.get("LIBRERIA_ANTHROPIC_KEY") || Deno.env.get("ANTHROPIC_API_KEY");
+  if (!key) return { ok: false, error: "manca la chiave" };
+  const prompt = "Questa è la foto di una pagina di un libro della nostra libreria di casa: vogliamo salvarne una frase tra le citazioni.\n"
+    + "Trascrivi il testo stampato del corpo della pagina riga per riga, esattamente come è scritto (stesse parole, punteggiatura e accenti; una parola spezzata col trattino a fine riga riuniscila nella riga dove inizia).\n"
+    + "Salta intestazioni, titoli correnti e note a piè di pagina. Se nella foto si vedono due pagine, trascrivi quella più leggibile.\n"
+    + 'Rispondi SOLO con il JSON: {"pagina": numero di pagina stampato se si legge, altrimenti null, "righe": ["prima riga", "seconda riga", …]}';
+  const r = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "Content-Type": "application/json" },
+    body: JSON.stringify({ model: MODELLO, max_tokens: 4000, output_config: { effort: "low" },
+      messages: [{ role: "user", content: [{ type: "image", source: { type: "base64", media_type: "image/jpeg", data: img } }, { type: "text", text: prompt }] }] }),
+  });
+  const j = await r.json();
+  if (!r.ok) return { ok: false, error: j?.error?.message || "nessuna risposta" };
+  const tin = Number(j?.usage?.input_tokens || 0), tout = Number(j?.usage?.output_tokens || 0);
+  const costo = Math.round(((tin * PREZZO[0] + tout * PREZZO[1]) / 1e6) * 1000) / 1000;
+  console.log(JSON.stringify({ pagina: { tin, tout, costo } }));
+  const testo = (j.content || []).filter((c: any) => c.type === "text").map((c: any) => c.text).join("");
+  const d = jsonDa(testo);
+  const righe = (d && Array.isArray(d.righe) ? d.righe : []).map((x: any) => String(x || "").replace(/\s+/g, " ").trim().slice(0, 300)).filter(Boolean).slice(0, 80);
+  if (!righe.length) return { ok: false, error: "non riesco a leggere il testo: riprova con più luce e la pagina dritta", costo };
+  const n = Number(d.pagina);
+  return { ok: true, pagina: n > 0 && n < 5000 ? Math.round(n) : null, righe, costo };
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   if (req.method !== "POST") return out({ ok: false, error: "solo POST" }, 405);
@@ -157,6 +187,7 @@ Deno.serve(async (req) => {
     const b = await req.json().catch(() => ({}));
     if (b.azione === "autore") return out(await autore(b));
     if (b.azione === "scopri") return out(await scopri(b));
+    if (b.azione === "pagina") return out(await pagina(b));
     return out({ ok: false, error: "azione sconosciuta" }, 400);
   } catch (e) { return out({ ok: false, error: String((e as Error).message || e).slice(0, 300) }, 500); }
 });

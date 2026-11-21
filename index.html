@@ -8,15 +8,15 @@
 <script>document.documentElement.dataset.theme = 'night';</script>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Libreria">
-<link rel="manifest" href="manifest.webmanifest?v=77">
-<link rel="icon" href="icons/icon.svg?v=77" type="image/svg+xml">
-<link rel="apple-touch-icon" href="icons/icon-180.png?v=77">
+<link rel="manifest" href="manifest.webmanifest?v=78">
+<link rel="icon" href="icons/icon.svg?v=78" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-180.png?v=78">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="mobile-web-app-capable" content="yes">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,500;9..144,600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=77">
+<link rel="stylesheet" href="style.css?v=78">
 </head>
 <body>
 
@@ -575,9 +575,29 @@
 <div class="toast" id="toast" hidden role="status"></div>
 <div class="update-bar" id="update-bar" hidden role="status"><span>C'è una versione nuova dell'app</span><button class="btn primary" id="update-go">Aggiorna</button></div>
 
-<script src="vendor/zxing.min.js?v=77"></script>
-<script src="app.js?v=77"></script>
-<script src="vendor/supabase.min.js?v=77"></script>
-<script src="cloud.js?v=77"></script>
+<script src="vendor/zxing.min.js?v=78"></script>
+<!-- ============ CITAZIONE DALLA FOTO DELLA PAGINA ============ -->
+<section class="sheet" id="qphoto" hidden aria-label="Citazione dalla foto della pagina">
+  <div class="sheet-head">
+    <button class="btn ghost" id="qphoto-close">Annulla</button>
+    <div class="qphoto-title"><h2>Tocca le righe da tenere</h2><p class="hint" id="qphoto-sub"></p></div>
+    <button class="btn ghost" id="qphoto-retry">Rifai foto</button>
+  </div>
+  <div class="sheet-body">
+    <div id="qphoto-page-box"></div>
+  </div>
+  <div class="qphoto-bar" id="qphoto-bar">
+    <textarea id="qphoto-text" rows="3" placeholder="Tocca le righe nella pagina: la frase compare qui e puoi correggerla" aria-label="Testo della citazione"></textarea>
+    <div class="row">
+      <label class="qphoto-page">Pagina <input id="qphoto-pagenum" type="text" inputmode="numeric" aria-label="Pagina"></label>
+      <button class="btn primary" id="qphoto-save" disabled>Scegli le righe</button>
+    </div>
+    <p class="hint">Il testo lo legge il Bibliotecario dalla foto (circa 1 centesimo). Prima di salvare puoi correggerlo.</p>
+  </div>
+</section>
+
+<script src="app.js?v=78"></script>
+<script src="vendor/supabase.min.js?v=78"></script>
+<script src="cloud.js?v=78"></script>
 </body>
 </html>

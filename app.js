@@ -20,7 +20,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 
 /* Numero di versione: va aumentato a ogni modifica, qui e nei ?v= di index.html,
    così il telefono scarica i file nuovi invece di usare quelli in memoria. */
-const APP_VERSION = 77; // va tenuto uguale al numero in version.json
+const APP_VERSION = 78; // va tenuto uguale al numero in version.json
 
 const STORAGE_KEY = 'libreria.v1';
 const DEFAULT_GENRES = [
@@ -1447,13 +1447,14 @@ function renderYear() {
    Saluto, ricerca, il libro che si sta leggendo, «Cosa leggo stasera?», le mensole e gli ultimi arrivati.
    In basso la barra: Libreria (questa pagina), Desideri, scanner, Scopri, Il mio anno. */
 function renderNav() {
-  const on = viewMode === 'wish' ? 'wish' : viewMode === 'discover' ? 'discover' : viewMode === 'home' ? 'home' : 'library';
+  const on = viewMode === 'wish' ? 'wish' : viewMode === 'discover' ? 'discover' : viewMode === 'home' || viewMode === 'quotes' ? 'home' : 'library';
   for (const b of document.querySelectorAll('.navbar [data-nav]')) {
     const yes = b.dataset.nav === on;
     b.classList.toggle('on', yes);
     if (yes) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   }
   document.body.dataset.page = viewMode;
+  if (typeof scheduleBackSync === 'function') scheduleBackSync(); // il gesto indietro deve sapere che si è cambiata pagina
   const h1 = document.querySelector('.top h1');
   if (h1) h1.textContent = viewMode === 'wish' ? 'Desideri' : 'Libreria';
 }
@@ -1506,6 +1507,7 @@ function renderHome() {
         <p class="hint">Quando ne iniziate uno, segnatelo «In corso»: qui comparirà con la data di inizio.</p>
       </div></section>`}
     ${yearRowHtml(who)}
+    ${quoteDayHtml()}
     <div class="home-tiles">
       <button class="home-tile" data-pick>${svg('<path d="M20 14A8 8 0 1 1 10 4a6 6 0 0 0 10 10z"/>')}<b>Cosa leggo stasera?</b><span>Te ne propongo uno</span></button>
       <button class="home-tile" data-home="shelf">${svg('<path d="M5 4v14M9 6v12M13 4v14M17 8v10M3 20h18"/>')}<b>Le mensole</b><span>Tutti i libri a scaffale</span></button>
@@ -1529,6 +1531,7 @@ function yearRowHtml(who) {
 }
 function homeAction(what) {
   if (what === 'year') return $('btn-year').click();
+  if (what === 'quotes') { viewMode = 'quotes'; quotesQ = ''; renderList(); window.scrollTo(0, 0); return; }
   if (what === 'manual') return openManual();
   if (what === 'settings') return $('btn-settings').click();
   if (what === 'me') {
@@ -1561,11 +1564,11 @@ function greeting() {
 function renderList() {
   suggItems = [];
   renderNav();
-  if (viewMode === 'home' || viewMode === 'discover') {
+  if (viewMode === 'home' || viewMode === 'discover' || viewMode === 'quotes') {
     if (selecting) setSelecting(false);
     visibleIds = [];
     $('list').className = 'list page-' + viewMode;
-    if (viewMode === 'home') renderHome(); else $('list').innerHTML = `<header class="page-head"><h1>Scopri</h1><p class="count">I più venduti e i libri simili ai vostri preferiti</p></header>` + discoverHtml();
+    if (viewMode === 'home') renderHome(); else if (viewMode === 'quotes') renderQuotesPage(); else $('list').innerHTML = `<header class="page-head"><h1>Scopri</h1><p class="count">I più venduti e i libri simili ai vostri preferiti</p></header>` + discoverHtml();
     return;
   }
   const q = $('search').value.trim().toLowerCase();
@@ -1902,15 +1905,131 @@ function renderView(b) {
     </div>`;
 }
 
-/* Citazioni: le frasi che vi sono rimaste, con la pagina. */
-let quoteOpen = false;
+/* Citazioni (v78): la frase, la pagina, chi l'ha salvata e quando, e un pensiero facoltativo.
+   Si aggiungono scrivendo o fotografando la pagina (il Bibliotecario legge il testo e si toccano le righe da tenere). */
+let quoteOpen = false, quoteEditId = '';
+const quotesOf = (b) => (Array.isArray(b.quotes) ? b.quotes : []);
+const meNow = () => { const me = pref('libreria.me', ''); return state.owners.includes(me) ? me : ''; };
+const quoteDay = (at) => (at ? new Date(at).toLocaleDateString('it-IT', { day: 'numeric', month: 'short' }) : '');
+const quoteMeta = (q) => [q.page ? 'p. ' + q.page : '', q.who || '', quoteDay(q.at)].filter(Boolean).join(' · ');
 function quotesHtml(b) {
-  const qs = Array.isArray(b.quotes) ? b.quotes : [];
+  const qs = [...quotesOf(b)].sort((x, y) => (y.at || 0) - (x.at || 0));
+  const edit = quoteEditId && qs.find((q) => q.id === quoteEditId);
+  const form = `<div class="quote-form">
+      <textarea id="quote-text" rows="3" placeholder="La frase che vuoi ricordare">${edit ? esc(edit.text) : ''}</textarea>
+      <textarea id="quote-note" rows="2" placeholder="Il mio pensiero (facoltativo): perché ti ha colpito">${edit ? esc(edit.note || '') : ''}</textarea>
+      <div class="row"><input id="quote-page" type="text" inputmode="numeric" placeholder="Pagina" aria-label="Pagina" value="${edit ? esc(edit.page || '') : ''}"><button class="btn ghost" data-act="quote-cancel">Annulla</button><button class="btn primary" data-act="quote-save">Salva</button></div>
+    </div>`;
   return `<p class="view-label">Citazioni${qs.length ? ' · ' + qs.length : ''}</p>
-    ${qs.map((q) => `<blockquote class="quote"><p>${esc(q.text)}</p><footer>${q.page ? 'p. ' + esc(q.page) : ''}<button class="link-btn" data-act="quote-del" data-quote="${esc(q.id)}" aria-label="Elimina la citazione">Elimina</button></footer></blockquote>`).join('')}
-    ${quoteOpen ? `<div class="quote-form"><textarea id="quote-text" rows="3" placeholder="La frase che vuoi ricordare"></textarea>
-      <div class="row"><input id="quote-page" type="text" inputmode="numeric" placeholder="Pagina" aria-label="Pagina"><button class="btn ghost" data-act="quote-cancel">Annulla</button><button class="btn primary" data-act="quote-save">Salva</button></div></div>`
-      : '<button class="btn ghost wide" data-act="quote-add">Aggiungi una citazione</button>'}`;
+    ${quoteOpen && !edit ? form : `<div class="quote-add">
+      <label class="btn primary quote-photo-btn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>Fotografa<input type="file" id="quote-photo" accept="image/*" capture="environment" hidden></label>
+      <button class="btn ghost" data-act="quote-add"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-4.5L16.5 4a2.1 2.1 0 0 1 3 3L8 18.5 4 20z"/></svg>Scrivi</button>
+    </div>`}
+    ${qs.map((q) => (edit && q.id === edit.id ? form : `<blockquote class="quote"><p>«${esc(q.text.replace(/^[«"“]+|[»"”]+$/g, ''))}»</p>
+      ${q.note ? `<div class="quote-note">${esc(q.note)}</div>` : ''}
+      <footer><span>${esc(quoteMeta(q))}</span><span class="quote-btns"><button class="link-btn" data-act="quote-edit" data-quote="${esc(q.id)}">Modifica</button><button class="link-btn" data-act="quote-del" data-quote="${esc(q.id)}" aria-label="Elimina la citazione">Elimina</button></span></footer></blockquote>`)).join('')}`;
+}
+function addQuote(b, text, page, note) {
+  b.quotes = [...quotesOf(b), { id: newId(), text, page: String(page || '').trim(), note: String(note || '').trim(), who: meNow(), at: Date.now() }];
+  b.updatedAt = Date.now();
+  saveState();
+}
+
+/* ---------- Foto della pagina: righe da toccare ---------- */
+let qp = { bookId: '', lines: [], sel: new Set(), busy: false, err: '' };
+function shrinkPhoto(file) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      const max = 1600, k = Math.min(1, max / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      resolve(c.toDataURL('image/jpeg', 0.82).split(',')[1]);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('foto non leggibile')); };
+    img.src = url;
+  });
+}
+function renderQuotePhoto() {
+  const b = state.books.find((x) => x.id === qp.bookId);
+  $('qphoto-sub').textContent = b ? [b.title, firstAuthor(b.authors)].filter(Boolean).join(' · ') : '';
+  $('qphoto-page-box').innerHTML = qp.busy ? '<p class="hint claude-wait">✨ Il Bibliotecario sta leggendo la pagina…</p>'
+    : qp.err ? `<div class="empty"><strong>Non sono riuscito a leggerla</strong>${esc(qp.err)}</div>`
+    : `<div class="qphoto-paper">${qp.lines.map((t, i) => `<button type="button" class="qline${qp.sel.has(i) ? ' on' : ''}" data-qline="${i}" aria-pressed="${qp.sel.has(i)}">${esc(t)}</button>`).join('')}</div>`;
+  const n = qp.sel.size;
+  $('qphoto-save').disabled = qp.busy || !n;
+  $('qphoto-save').textContent = n ? 'Salva ' + (n === 1 ? '1 riga' : n + ' righe') : 'Scegli le righe';
+  $('qphoto-bar').hidden = qp.busy || Boolean(qp.err);
+}
+function qpText() { return [...qp.sel].sort((a, b) => a - b).map((i) => qp.lines[i]).join(' ').replace(/\s+/g, ' ').trim(); }
+async function startQuotePhoto(b, file) {
+  qp = { bookId: b.id, lines: [], sel: new Set(), busy: true, err: '' };
+  $('qphoto-text').value = ''; $('qphoto-pagenum').value = '';
+  renderQuotePhoto(); show('qphoto');
+  try {
+    const immagine = await shrinkPhoto(file);
+    const r = typeof askClaude === 'function' ? await askClaude({ azione: 'pagina', immagine }) : { ok: false, error: 'serve la libreria online (Impostazioni)' };
+    qp.busy = false;
+    if (!r || !r.ok) qp.err = (r && r.error) || 'nessuna risposta';
+    else { qp.lines = r.righe || []; if (r.pagina) $('qphoto-pagenum').value = r.pagina; }
+  } catch (e) { qp.busy = false; qp.err = e.message || 'foto non leggibile'; }
+  renderQuotePhoto();
+}
+
+/* ---------- La pagina con tutte le citazioni ---------- */
+let quotesWho = '', quotesQ = '';
+function allQuotes() {
+  return state.books.flatMap((b) => quotesOf(b).map((q) => ({ q, b }))).sort((x, y) => (y.q.at || 0) - (x.q.at || 0));
+}
+function renderQuotesPage() {
+  const all = allQuotes();
+  const books = new Set(all.map((x) => x.b.id)).size;
+  const people = state.owners.filter((o) => all.some((x) => x.q.who === o));
+  if (quotesWho && !people.includes(quotesWho)) quotesWho = '';
+  $('list').innerHTML = `<header class="page-head quotes-head">
+      <button class="icon-btn" data-home-go aria-label="Torna alla Home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <div><h1>Citazioni</h1><p class="count">${all.length === 1 ? '1 frase' : all.length + ' frasi'}${books ? ' da ' + (books === 1 ? '1 libro' : books + ' libri') : ''}</p></div>
+    </header>
+    ${all.length ? `<label class="home-search quotes-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg>
+      <input id="quotes-q" type="search" placeholder="Cerca una parola: mare, vita, coraggio…" aria-label="Cerca nelle citazioni" value="${esc(quotesQ)}" autocomplete="off"></label>
+    ${people.length ? `<div class="filters quotes-who"><button class="chip${quotesWho ? '' : ' on'}" data-qwho="">Tutte · ${all.length}</button>${people.map((o) => `<button class="chip${quotesWho === o ? ' on' : ''}" data-qwho="${esc(o)}">${esc(o)} · ${all.filter((x) => x.q.who === o).length}</button>`).join('')}</div>` : ''}
+    <div id="quotes-list"></div>`
+    : `<div class="empty"><strong>Ancora nessuna citazione</strong>Apri un libro e tocca «Fotografa» o «Scrivi» in fondo alla scheda: la frase finirà qui, con la pagina e il nome di chi l'ha salvata.</div>`}`;
+  renderQuotesList();
+}
+function renderQuotesList() {
+  const box = $('quotes-list');
+  if (!box) return;
+  const words = norm(quotesQ).split(/\s+/).filter(Boolean);
+  const items = allQuotes().filter(({ q, b }) => (!quotesWho || q.who === quotesWho)
+    && words.every((w) => norm(q.text + ' ' + (q.note || '') + ' ' + b.title + ' ' + (b.authors || '')).includes(w)));
+  box.innerHTML = items.length ? items.map(({ q, b }) => `<button class="quote-row" data-id="${esc(b.id)}">
+      ${coverHtml(b)}
+      <span class="quote-row-text"><span class="quote-row-q">«${esc(q.text.replace(/^[«"“]+|[»"”]+$/g, ''))}»</span>
+      <span class="quote-row-meta"><b>${esc(b.title)}</b>${b.authors ? ' · ' + esc(firstAuthor(b.authors)) : ''}${quoteMeta(q) ? ' · ' + esc(quoteMeta(q)) : ''}</span></span>
+    </button>`).join('') : '<div class="empty"><strong>Nessuna frase trovata</strong>Prova un\'altra parola.</div>';
+}
+/* Frase del giorno: ogni giorno una diversa, uguale per tutto il giorno. */
+function quoteOfDay() {
+  const all = allQuotes();
+  if (!all.length) return null;
+  const day = Math.floor((Date.now() - new Date().getTimezoneOffset() * 6e4) / 864e5);
+  return { pick: all[day % all.length], n: all.length };
+}
+function quoteDayHtml() {
+  const d = quoteOfDay();
+  if (!d) return '';
+  const { q, b } = d.pick;
+  return `<section class="home-quote" aria-label="Frase del giorno">
+    <div class="home-quote-head"><span class="home-kicker">Frase del giorno</span><button class="link-btn" data-home="quotes">Tutte (${d.n}) ›</button></div>
+    <button class="home-quote-body" data-id="${esc(b.id)}">
+      <span class="home-quote-text">«${esc(q.text.replace(/^[«"“]+|[»"”]+$/g, ''))}»</span>
+      <span class="home-quote-book">${coverHtml(b)}<span><b>${esc(b.title)}</b><span>${esc([firstAuthor(b.authors), q.who ? 'salvata da ' + q.who : ''].filter(Boolean).join(' · '))}</span></span></span>
+    </button>
+  </section>`;
 }
 
 /* ================= 6. SCHEDA LIBRO ================= */
@@ -3175,7 +3294,7 @@ function hide(id) { $(id).hidden = true; scheduleBackSync(); }
    Il gesto o il tasto indietro chiude prima ciò che è aperto sopra l'elenco (anteprima, scheda,
    modulo, scanner…), poi l'elenco filtrato da un'etichetta, e solo alla fine esce dall'app.
    Si ottiene tenendo nella cronologia del browser una voce "di guardia" finché qualcosa è aperto. */
-const LAYERS = ['sugg', 'pick', 'review', 'bulk', 'book', 'view', 'import', 'year', 'settings', 'manual', 'scanner', 'batch', 'arrange', 'filter-sheet'];
+const LAYERS = ['qphoto', 'sugg', 'pick', 'review', 'bulk', 'book', 'view', 'import', 'year', 'settings', 'manual', 'scanner', 'batch', 'arrange', 'filter-sheet'];
 let backGuard = false;
 let backPending = false;
 let backQueued = false;
@@ -3308,6 +3427,40 @@ function init() {
   document.addEventListener('click', (e) => { if (!e.target.closest('#view-menu')) closeViewMenu(); });
   window.addEventListener('scroll', closeViewMenu, { passive: true });
   // Home: si torna sempre al punto zero, cioè tutte le copertine della libreria, senza filtri.
+  // Citazioni: ricerca, persona, ritorno alla Home; foto della pagina.
+  $('list').addEventListener('input', (e) => { if (e.target.id === 'quotes-q') { quotesQ = e.target.value; renderQuotesList(); } });
+  $('list').addEventListener('click', (e) => {
+    const w = e.target.closest('[data-qwho]');
+    if (w) { e.stopImmediatePropagation(); quotesWho = w.dataset.qwho; renderQuotesPage(); return; }
+    if (e.target.closest('[data-home-go]')) { e.stopImmediatePropagation(); goHome(); }
+  }, true);
+  $('view-body').addEventListener('change', (e) => {
+    if (e.target.id !== 'quote-photo' || !e.target.files || !e.target.files[0]) return;
+    const b = state.books.find((x) => x.id === viewId);
+    const f = e.target.files[0];
+    e.target.value = '';
+    if (b) startQuotePhoto(b, f);
+  });
+  $('qphoto-close').addEventListener('click', () => hide('qphoto'));
+  $('qphoto-page-box').addEventListener('click', (e) => {
+    const l = e.target.closest('[data-qline]');
+    if (!l) return;
+    const i = Number(l.dataset.qline);
+    if (qp.sel.has(i)) qp.sel.delete(i); else qp.sel.add(i);
+    $('qphoto-text').value = qpText();
+    renderQuotePhoto();
+  });
+  $('qphoto-retry').addEventListener('click', () => { hide('qphoto'); const inp = $('quote-photo'); if (inp) inp.click(); });
+  $('qphoto-save').addEventListener('click', () => {
+    const b = state.books.find((x) => x.id === qp.bookId);
+    const text = $('qphoto-text').value.trim();
+    if (!b || !text) return;
+    addQuote(b, text, $('qphoto-pagenum').value, '');
+    hide('qphoto');
+    if (viewId === b.id) renderView(b);
+    renderList();
+    toast('Citazione salvata.');
+  });
   // Casa e «Libreria» nella barra in basso: si torna sempre alla pagina iniziale, senza filtri.
   const toHome = () => {
     for (const id of ['view', 'book', 'settings', 'manual', 'filter-sheet', 'arrange']) hide(id);
@@ -3499,18 +3652,28 @@ function init() {
     if (!b) return;
     if (btn.dataset.act.startsWith('quote-')) {
       const act = btn.dataset.act;
-      if (act === 'quote-add') { quoteOpen = true; renderView(b); setTimeout(() => $('quote-text').focus(), 30); return; }
-      if (act === 'quote-cancel') { quoteOpen = false; renderView(b); return; }
+      if (act === 'quote-add') { quoteOpen = true; quoteEditId = ''; renderView(b); setTimeout(() => $('quote-text').focus(), 30); return; }
+      if (act === 'quote-edit') { quoteOpen = true; quoteEditId = btn.dataset.quote; renderView(b); setTimeout(() => $('quote-text').focus(), 30); return; }
+      if (act === 'quote-cancel') { quoteOpen = false; quoteEditId = ''; renderView(b); return; }
       if (act === 'quote-save') {
         const text = $('quote-text').value.trim();
         if (!text) return toast('Scrivi la frase da ricordare.');
-        b.quotes = [...(b.quotes || []), { id: newId(), text, page: $('quote-page').value.trim(), at: Date.now() }];
+        const old = quoteEditId && quotesOf(b).find((q) => q.id === quoteEditId);
+        if (old) { old.text = text; old.page = $('quote-page').value.trim(); old.note = $('quote-note').value.trim(); old.editedAt = Date.now(); b.updatedAt = Date.now(); saveState(); }
+        else addQuote(b, text, $('quote-page').value, $('quote-note').value);
+        quoteOpen = false; quoteEditId = ''; renderView(b); renderList();
+        return;
       }
-      if (act === 'quote-del') b.quotes = (b.quotes || []).filter((q) => q.id !== btn.dataset.quote);
-      quoteOpen = false;
+      if (act === 'quote-del') {
+        const before = quotesOf(b);
+        b.quotes = before.filter((q) => q.id !== btn.dataset.quote);
+        toast('Citazione eliminata.', 'Annulla', () => { b.quotes = before; b.updatedAt = Date.now(); saveState(); renderView(b); renderList(); });
+      }
+      quoteOpen = false; quoteEditId = '';
       b.updatedAt = Date.now();
       saveState();
       renderView(b);
+      renderList();
       return;
     }
     if (btn.dataset.act === 'plot') {

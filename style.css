@@ -1051,3 +1051,54 @@ body[data-page="wish"] .tabs { display: none; }
 .rating-badge { color: #1F1712; }
 .rating-badge b { color: inherit; opacity: .8; }
 .rate .rate-clear, #review-card .rate .rate-clear { flex: 0 0 auto; width: auto; min-height: 0; font: 600 14px var(--font-body); padding: 6px 0 6px 10px; background: none; border: 0; }
+
+/* ---------- v78: citazioni ---------- */
+.quote-add { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
+.quote-add .btn { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 50px; cursor: pointer; }
+.quote-add svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.quote-note { margin: 2px 0 8px; padding: 8px 10px; border-radius: 10px; background: var(--accent-soft); font-size: 14px; line-height: 1.4; }
+.quote footer { gap: 8px; }
+.quote-btns { display: flex; gap: 12px; flex: 0 0 auto; }
+.quote-btns .link-btn { padding: 6px 0; font-size: 14px; }
+.quote-form { margin-bottom: 12px; }
+/* Foto della pagina */
+#qphoto .sheet-head { align-items: center; }
+.qphoto-title { flex: 1; min-width: 0; text-align: center; }
+.qphoto-title h2 { font-size: 17px; margin: 0; }
+.qphoto-title .hint { margin: 2px 0 0; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.qphoto-paper { background: #EFE4CC; border-radius: 10px; padding: 14px 10px; display: grid; gap: 2px; box-shadow: 0 8px 24px rgba(0, 0, 0, .45); }
+.qline { text-align: left; border: 0; border-radius: 4px; padding: 6px 7px; background: transparent; color: #2A2016; font: 500 16px/1.35 var(--font-display); cursor: pointer; }
+.qline.on { background: rgba(226, 164, 75, .55); box-shadow: inset 0 0 0 1.5px #B9792A; }
+.qline:focus-visible { outline: 3px solid #B9792A; }
+.qphoto-bar { padding: 12px 16px calc(14px + env(safe-area-inset-bottom)); background: var(--surface); border-top: 1px solid var(--line); display: grid; gap: 8px; }
+.qphoto-bar[hidden] { display: none; }
+.qphoto-bar textarea { width: 100%; font: italic 500 16px/1.4 var(--font-display); }
+.qphoto-bar .row { gap: 10px; }
+.qphoto-bar .btn.primary { flex: 1; }
+.qphoto-page { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 14px; }
+.qphoto-page input { width: 64px; }
+.qphoto-bar .hint { margin: 0; font-size: 12px; }
+/* Pagina «Citazioni» */
+.quotes-head { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
+.quotes-head .count { margin: 2px 0 0; }
+.quotes-search { cursor: text; }
+.quotes-search input { flex: 1; min-width: 0; border: 0; background: none; color: var(--ink); font: 500 16px var(--font-body); outline: none; padding: 0; }
+.quotes-who { margin: -6px 0 6px; }
+.quote-row { display: flex; gap: 12px; width: 100%; padding: 14px 0; border: 0; border-bottom: 1px solid var(--line); background: none; color: inherit; text-align: left; cursor: pointer; font: inherit; }
+.quote-row .cover { width: 40px; height: 60px; font-size: 14px; }
+.quote-row-text { display: grid; gap: 6px; min-width: 0; }
+.quote-row-q { font: italic 500 16px/1.4 var(--font-display); }
+.quote-row-meta { font-size: 13px; color: var(--muted); }
+.quote-row-meta b { color: var(--ink); font-weight: 600; }
+/* Frase del giorno nella Home */
+.home-quote { margin-top: 12px; padding: 14px 16px; border-radius: 18px; background: #2C2018; border: 1px solid var(--line); }
+.home-quote-head { display: flex; justify-content: space-between; align-items: center; }
+.home-quote-head .link-btn { padding: 4px 0; font-size: 14px; }
+.home-quote-body { display: grid; gap: 10px; width: 100%; padding: 6px 0 0; border: 0; background: none; color: var(--ink); text-align: left; cursor: pointer; font: inherit; }
+.home-quote-text { font: italic 500 19px/1.35 var(--font-display); }
+.home-quote-book { display: flex; align-items: center; gap: 10px; }
+.home-quote-book .cover { width: 28px; height: 42px; font-size: 11px; border-radius: 3px; }
+.home-quote-book > span { display: grid; font-size: 13px; color: var(--muted); }
+.home-quote-book b { color: var(--ink); font-weight: 600; }
+body[data-page="quotes"] .top { display: none; }
+.list.page-quotes { padding-top: calc(16px + env(safe-area-inset-top)); }

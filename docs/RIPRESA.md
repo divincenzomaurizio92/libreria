@@ -44,7 +44,10 @@ Principio guida, chiesto da Maurizio: **tanta automazione, ma tutto modificabile
 Campi principali: `id, isbn, barcode (codici non ISBN), title, subtitle, authors, publisher, year, pages, cover,
 genres[], theme, owners[], list ('' = in libreria, altrimenti nome lista desideri), media[] ('paper','kindle','audio'),
 status ('toread','reading','read'), readAt, rating, notes, plot, shelf, shelfRow, series, seriesNum, format,
-boughtAt, price, loanTo, loanDate, addedAt, updatedAt`.
+boughtAt, price (nei desideri = prezzo di copertina, per i totali), loanTo, loanDate, addedAt, updatedAt`.
+Dalla v74 in poi anche: `reads[]` ({id, who, start, end}: storico delle letture per persona), `quotes[]`
+({id, text, page, note, who, at}), `coverPrice` (prezzo di copertina), `prices` ({at, copertina, negozi[]}: ultimo
+confronto dei prezzi), `rating` a decimi (stelle 0–5 con passo 0,05 = voto su 10 a decimi).
 
 ### Parte online (DR HUB)
 - Tabelle: `libreria_libraries` (una: "Libreria di casa", con `settings` = generi/liste/persone/mobili),
@@ -61,7 +64,7 @@ boughtAt, price, loanTo, loanDate, addedAt, updatedAt`.
 
 ---
 
-## 3. Cosa c'è (Versione 72)
+## 3. Cosa c'è (Versione 81)
 
 **Inserimento:** scansione singola, a raffica (con riepilogo e "vale per tutti": persona, mobile, lettura),
 "Ce l'ho già?" in negozio, penna con risultati mentre scrivi, codici non ISBN (edicola 977, codici interni dei
@@ -107,23 +110,46 @@ solo per i membri della libreria. Usa la chiave `LIBRERIA_ANTHROPIC_KEY` se esis
 salvata per l'HUB. Prima funzione: nella pagina autore «✨ Chiedi a Claude cosa manca» (ricerca sul web, saghe e volumi
 mancanti nella vostra lingua; risposta tenuta sul telefono 30 giorni). Modello Sonnet 5.5, al massimo 5 ricerche.
 
+
+**Novità v73–81 (21/11–15/12/2026):**
+- **Menù nuovo (v75–76):** Home con saluto e tondo «chi usa il telefono», ricerca, «Stai leggendo» con «Finito!
+  Segna come letto», «Il mio anno» con la barra dell'obiettivo, «Frase del giorno», «Cosa leggo stasera?», «Le mensole»,
+  «Aggiunti di recente». Barra in basso: **Home · Scopri · [scanner] · Libreria · Desideri**. Scopri ha una pagina sua.
+- **Storico delle letture (v74):** «In corso» segna l'inizio e «Letto» la fine, per persona; date correggibili nella scheda.
+- **Voto fluido (v77):** cursore a decimi con colore sfumato (rosso → arancione → giallo → verde → blu), bollini colorati
+  sulle copertine; nelle Impostazioni «Come vedere i voti»: su 10 o su 5 stelle (per telefono, `libreria.scale`).
+- **Citazioni (v78):** «Fotografa» la pagina (il Bibliotecario la trascrive riga per riga, si toccano le righe) o «Scrivi»;
+  chi e quando in automatico, «Il mio pensiero», Modifica/Elimina; pagina «Citazioni» (ricerca, filtro per persona);
+  «Frase del giorno» nella Home.
+- **Foto della copertina (v79):** pulsante «Foto copertina» nello scanner (Aggiungi, Raffica, Ce l'ho già?) e nella scheda
+  quando il codice non trova niente o è da edicola: il Bibliotecario legge titolo/autore/editore, cerca l'edizione (ISBN,
+  anno, pagine) e indica i 4 angoli; l'app raddrizza e ritaglia la foto, che diventa la copertina. Ritaglio automatico
+  anche quando si cambia la copertina di un libro che c'è già.
+- **Prezzi (v80):** prezzo di copertina cercato da solo una volta per libro (quando si apre la scheda; i desideri piano
+  piano in sottofondo, 15 per apertura); pulsante **«Confronta prezzi»** con Amazon, IBS, Feltrinelli, Mondadori, il più
+  basso evidenziato e lo sconto; valido 3 giorni, poi «Aggiorna». Costo indicativo 3–5 centesimi a confronto.
+- **Cartolina della citazione (v81):** «Condividi» su ogni citazione: 5 stili (Sera, Colore del libro, Carta e inchiostro,
+  Evidenziatore, Pop), storia 9:16 o post 4:5 a 1080 px, condivisione dal menù del telefono o «Salva».
+- **Funzione `libreria-claude`:** azioni `autore`, `scopri`, `pagina` (citazioni), `copertina`, `prezzi`. Dalla v14 su
+  Supabase il file distribuito è un piccolo `index.ts` che importa il codice dal repository **fissato a un commit**
+  (raw.githubusercontent.com/…/<commit>/supabase/functions/libreria-claude/index.ts): per aggiornarla si fa commit del
+  file e si ridistribuisce l'entry con il nuovo commit.
+
 ---
 
 ## 4. Cosa manca, in ordine
 
-1. **Collaudo su iPhone** (Elena, dall'icona installata da Safari). Punti a rischio: scansione con ZXing,
-   gesti (tocco prolungato, pizzico, scorrimento), prima sincronizzazione vera. Su iPhone non c'è vibrazione.
-2. **Altre funzioni del Bibliotecario** (Claude è già collegato: funzione `libreria-claude`, chiave dell'HUB):
-   genere e tema proposti dalla trama (anche in blocco), prezzi di copertina, riconoscimento dalla foto della
-   copertina (edicola e libri senza ISBN), copertine fisse nel proprio archivio.
-3. **Da discutere:** «parte 3» e citazioni (rimandati da Maurizio il 20/11).
-4. **Ritaglio delle foto di copertina** (riquadro guida, niente tavolo attorno).
-5. **Libreria nuova a parete:** misure dei vani, "oggetti" nel catalogo (set Pokémon, pianta, quadretto),
-   disposizione vano per vano nello scaffale digitale e PDF stampabile con caselle da spuntare.
-6. Più avanti: foto della mensola fatta guardare a Claude, rifinitura per PC.
+1. **Scansione di Natale** (vacanze 2026): catalogare tutti i libri, anche quelli senza codice con «Foto copertina».
+2. **Libreria nuova a parete** (mobile ancora da scegliere): metri di mensola occupati per dimensionarla, poi «oggetti»
+   nel catalogo (set Pokémon, pianta, quadretto), disposizione vano per vano e PDF stampabile con caselle da spuntare.
+3. **Rimandati da Maurizio (14/12):** Audible (durata, narratore, «Apri in Audible», import), import dal Kindle
+   (My Clippings.txt), file di Goodreads di Elena (in attesa), genere e temi dalla trama, archivio proprio delle copertine,
+   cuore per le citazioni preferite, «parte 3» (non ricordata).
+4. Più avanti: foto della mensola fatta guardare a Claude, rifinitura per PC.
+5. Su Supabase si può eliminare la vecchia funzione `libreria-prova` (spenta, risponde 410).
 
 Rimandati o scartati: Telegram (inutile per ora), tema Giorno (tolto: a Elena piace solo Sera),
-due recensioni per lo stesso titolo (ne resta una).
+due recensioni per lo stesso titolo (ne resta una). Collaudo su iPhone: fatto, Elena la usa da settimane.
 
 ---
 

@@ -20,7 +20,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 
 /* Numero di versione: va aumentato a ogni modifica, qui e nei ?v= di index.html,
    così il telefono scarica i file nuovi invece di usare quelli in memoria. */
-const APP_VERSION = 79; // va tenuto uguale al numero in version.json
+const APP_VERSION = 80; // va tenuto uguale al numero in version.json
 
 const STORAGE_KEY = 'libreria.v1';
 const DEFAULT_GENRES = [
@@ -1220,6 +1220,7 @@ function openSugg(i) {
   suggOpen = it;
   renderSugg();
   show('sugg');
+  ensureCoverPrice(it);
   if (!it.plotTried) loadSuggInfo(it);
 }
 async function loadSuggInfo(it) {
@@ -1257,8 +1258,7 @@ function renderSugg() {
       ? esc(it.plot.slice(0, 280).replace(/\s+\S*$/, '')) + '… <button class="link-btn" data-sugg-more>Leggi tutto</button>'
       : esc(it.plot)) : it.plotTried ? '' : '<span class="claude-wait">Cerco la trama…</span>'}</p>
     <button class="btn primary wide" data-sugg-wish>＋ Aggiungi ai desideri</button>
-    <h4 class="sugg-h">Dove comprarlo</h4>
-    <div class="sugg-stores">${storeLinks(it).map(([l, u]) => `<a class="chip" href="${esc(u)}" target="_blank" rel="noopener">${l}</a>`).join('')}</div>
+    <div class="sugg-prices">${pricesHtml(it, 'Dove comprarlo')}</div>
     <button class="btn ghost wide" data-sugg-close>Chiudi</button>`;
 }
 function addSuggToWish(it) {
@@ -1266,7 +1266,7 @@ function addSuggToWish(it) {
     const b = { id: newId(), addedAt: Date.now(), updatedAt: Date.now(), isbn: it.isbn || '', title: it.title, subtitle: it.subtitle || '', authors: it.authors || '', publisher: it.publisher || '',
       year: it.year || '', pages: it.pages || '', cover: it.cover || '', plot: it.plot || '', plotTried: Boolean(it.plot), lang: it.lang || '',
       genres: it.subjects ? suggestGenres(it.subjects, it.authors, it.plot).genres.filter((g) => state.genres.includes(g)) : [],
-      owners: [], list, status: '', media: [], price: Number(it.price) ? String(it.price) : '', series: it.series || '', seriesNum: it.seriesNum ? String(it.seriesNum) : '' };
+      owners: [], list, status: '', media: [], price: (Number(it.coverPrice) || Number(it.price)) ? String(Number(it.coverPrice) || Number(it.price)) : '', coverPrice: Number(it.coverPrice) || Number(it.price) || 0, prices: priceCache[priceKey(it)] || undefined, series: it.series || '', seriesNum: it.seriesNum ? String(it.seriesNum) : '' };
     state.books.push(b);
     saveState();
     hide('sugg');
@@ -1825,9 +1825,97 @@ async function fetchPlot(book) {
   if (book.plot && viewId === book.id && !$('view').hidden) renderView(book);
 }
 
+/* ================= PREZZI (v80) =================
+   Il prezzo di copertina lo cerca il Bibliotecario da solo, una volta per libro.
+   «Confronta prezzi» mostra il prezzo di oggi su Amazon, IBS, Feltrinelli e Mondadori, con il più basso in evidenza;
+   il risultato resta valido per qualche giorno, poi si può aggiornare. */
+const PRICE_DAYS = 3;
+const priceKey = (x) => x.isbn || norm((x.title || '') + ' ' + firstAuthor(x.authors));
+let priceCache = (() => { try { return JSON.parse(localStorage.getItem('libreria.prices') || '{}'); } catch (e) { return {}; } })();
+const priceBusy = new Set();
+const isStored = (x) => state.books.includes(x);
+const pricesOf = (x) => (isStored(x) ? x.prices : priceCache[priceKey(x)]) || null;
+// Nei desideri il «Prezzo» della scheda è già quello di copertina (serve per i totali delle liste).
+const coverPriceOf = (x) => Number(x.coverPrice) || (x.list ? Number(x.price) : 0) || Number((pricesOf(x) || {}).copertina) || 0;
+function setCoverPrice(x, v) { if (!v) return; if (!Number(x.coverPrice)) x.coverPrice = v; if (x.list && !(Number(x.price) > 0)) x.price = String(v); }
+function savePriceCache() {
+  const keep = Object.entries(priceCache).filter(([, v]) => Date.now() - (v.at || 0) < 30 * 864e5).slice(-150);
+  priceCache = Object.fromEntries(keep);
+  try { localStorage.setItem('libreria.prices', JSON.stringify(priceCache)); } catch (e) { /* pieno: pazienza */ }
+}
+function rerenderPrices(x) {
+  if (!$('view').hidden && viewId && x.id === viewId) renderView(x);
+  if (typeof suggOpen !== 'undefined' && suggOpen === x && !$('sugg').hidden) renderSugg();
+}
+async function comparePrices(x) {
+  const k = priceKey(x);
+  if (priceBusy.has(k) || !canCoverAI()) { if (!canCoverAI()) toast('Per confrontare i prezzi serve la libreria online.'); return; }
+  priceBusy.add(k); rerenderPrices(x);
+  try {
+    const r = await askClaude({ azione: 'prezzi', titolo: x.title, autore: firstAuthor(x.authors), editore: x.publisher || '', isbn: x.isbn || '' });
+    if (!r || !r.ok) throw new Error((r && r.error) || 'nessuna risposta');
+    const p = { at: Date.now(), copertina: r.copertina || null, negozi: r.negozi || [] };
+    setCoverPrice(x, r.copertina);
+    if (isStored(x)) { x.prices = p; x.updatedAt = Date.now(); saveState(); } else { priceCache[k] = p; savePriceCache(); }
+    if (!p.negozi.some((n) => n.prezzo)) toast('Non ho trovato prezzi per questo libro nei negozi.');
+  } catch (e) { toast('Il Bibliotecario non ha risposto: riprova tra poco.'); }
+  priceBusy.delete(k); rerenderPrices(x);
+}
+/* Prezzo di copertina: una ricerca leggera, una volta sola per libro. */
+async function ensureCoverPrice(x) {
+  if (!x || !x.title || coverPriceOf(x) || x.coverPriceTried || !canCoverAI()) return;
+  x.coverPriceTried = true;
+  try {
+    const r = await askClaude({ azione: 'prezzi', titolo: x.title, autore: firstAuthor(x.authors), editore: x.publisher || '', isbn: x.isbn || '', solo_copertina: true });
+    if (r && r.ok && r.copertina) setCoverPrice(x, r.copertina);
+  } catch (e) { x.coverPriceTried = false; return; }
+  if (isStored(x)) { x.updatedAt = Date.now(); saveState(); }
+  rerenderPrices(x);
+}
+/* In sottofondo, piano piano: i libri dei desideri senza prezzo di copertina (servono per i regali). */
+let coverPriceQueueOn = false;
+async function coverPriceQueue() {
+  if (coverPriceQueueOn || !canCoverAI()) return;
+  coverPriceQueueOn = true;
+  try {
+    for (let n = 0; n < 15; n++) {
+      const b = state.books.find((x) => x.list && x.title && !coverPriceOf(x) && !x.coverPriceTried);
+      if (!b) break;
+      await ensureCoverPrice(b);
+      await new Promise((r) => setTimeout(r, 4000));
+    }
+  } finally { coverPriceQueueOn = false; }
+}
+function pricesHtml(x, label) {
+  const links = storeLinks(x);
+  if (!links.length) return '';
+  const p = pricesOf(x), busy = priceBusy.has(priceKey(x));
+  const cp = coverPriceOf(x);
+  const head = `<p class="view-label">${label}</p>${cp ? `<p class="price-cover">Prezzo di copertina <b>${euro(cp)}</b></p>` : ''}`;
+  if (busy) return head + `<p class="hint claude-wait">✨ Il Bibliotecario confronta i prezzi nei negozi…</p>`;
+  if (!p || !(p.negozi || []).length) {
+    return head + `<div class="stores">${links.map(([name, url]) => `<a href="${esc(url)}" target="_blank" rel="noopener">${name}</a>`).join(' ')}</div>
+      <button type="button" class="btn ghost wide price-btn" data-prices>Confronta prezzi</button>`;
+  }
+  const vals = p.negozi.map((n) => Number(n.prezzo)).filter((v) => v > 0);
+  const best = vals.length ? Math.min(...vals) : 0;
+  const fresh = Date.now() - p.at < PRICE_DAYS * 864e5;
+  const day = new Date(p.at).toLocaleDateString('it-IT', { day: 'numeric', month: 'short' });
+  return head + `<div class="price-list">${links.map(([name, url]) => {
+      const n = p.negozi.find((y) => y.negozio === name) || {};
+      const v = Number(n.prezzo), isBest = v > 0 && v === best && vals.length > 1;
+      const off = v > 0 && cp && v < cp ? Math.round((1 - v / cp) * 100) : 0;
+      return `<a class="price-row${isBest ? ' best' : ''}" href="${esc(n.url || url)}" target="_blank" rel="noopener">
+        <span class="price-store">${name}${isBest ? '<span class="price-tag">il più basso</span>' : ''}</span>
+        <span class="price-val">${v > 0 ? euro(v) : '<span class="hint">non trovato</span>'}${off ? `<small>−${off}%</small>` : ''}</span></a>`;
+    }).join('')}</div>
+    <p class="hint price-when">Prezzi del ${day}${fresh ? '' : ', possono essere cambiati'} · <button type="button" class="link-btn" data-prices>Aggiorna</button></p>`;
+}
+
 function openView(book) {
   readsEditing = false;
   fetchPlot(book);
+  ensureCoverPrice(book);
   renderView(book);
   show('view');
   $('view-body').scrollTop = 0;
@@ -1894,7 +1982,7 @@ function renderView(b) {
     ${b.notes ? `<p class="view-label">Commento e note</p><p class="view-comment">${esc(b.notes)}</p>` : ''}
     ${readsHtml(b)}
     ${quotesHtml(b)}
-    ${links.length ? `<p class="view-label">Dove trovarlo</p><div class="stores">${links.map(([name, url]) => `<a href="${esc(url)}" target="_blank" rel="noopener">${name}</a>`).join(' ')}</div>` : ''}
+    ${links.length ? pricesHtml(b, isOwned(b) ? 'Prezzi nei negozi' : 'Dove comprarlo') : ''}
     ${b.list && claims[b.id] ? `<p class="view-claim">🎁 ${claimName(b.id) ? `Lo prende <strong>${esc(claimName(b.id))}</strong>` : 'Qualcuno ha già preso questo libro'}, dal link della lista.
       ${claimName(b.id) ? '' : '<button class="link-btn" data-act="reveal">Mostra chi</button>'}<button class="link-btn" data-act="unclaim">Rendilo di nuovo libero</button></p>` : ''}
     <div class="view-actions">
@@ -4388,6 +4476,12 @@ function init() {
   $('import-file').addEventListener('change', (e) => { if (e.target.files[0]) importFile(e.target.files[0]); e.target.value = ''; });
   $('import-paste-go').addEventListener('click', () => { const t = $('import-paste').value.trim(); if (!t) return toast('Incolla prima l\'elenco.'); openImport(parsePasted(t)); });
   $('import-close').addEventListener('click', () => hide('import'));
+  $('sugg').addEventListener('click', (e) => { if (e.target.closest('[data-prices]') && suggOpen) { comparePrices(suggOpen); } }, true);
+  $('view-body').addEventListener('click', (e) => {
+    if (!e.target.closest('[data-prices]')) return;
+    const b = state.books.find((x) => x.id === viewId);
+    if (b) comparePrices(b);
+  });
   $('sugg').addEventListener('click', (e) => {
     if (e.target === $('sugg') || e.target.closest('[data-sugg-close]')) { hide('sugg'); return; }
     if (e.target.closest('[data-sugg-wish]')) { addSuggToWish(suggOpen); return; }

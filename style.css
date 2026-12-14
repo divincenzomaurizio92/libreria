@@ -1108,3 +1108,19 @@ body[data-page="quotes"] .top { display: none; }
 .scan-cover-btn svg, .book-cover-ai svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
 .book-cover-ai { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 50px; margin: -4px 0 16px; }
 .book-cover-ai[hidden] { display: none; }
+
+/* ---------- v80: prezzi ---------- */
+.price-cover { margin: -4px 0 10px; color: var(--muted); font-size: 15px; }
+.price-cover b { color: var(--ink); }
+.price-btn { margin-top: 10px; min-height: 48px; }
+.price-list { display: grid; gap: 8px; }
+.price-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; min-height: 52px; padding: 10px 14px; border-radius: 14px; border: 1.5px solid var(--line); background: var(--surface); color: var(--ink); text-decoration: none; }
+.price-row.best { border-color: #6BBF59; background: color-mix(in srgb, #6BBF59 14%, var(--surface)); }
+.price-store { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.price-tag { font: 700 11px var(--font-body); letter-spacing: .04em; text-transform: uppercase; color: #1F1712; background: #6BBF59; border-radius: 999px; padding: 3px 8px; }
+.price-val { font: 700 17px var(--font-body); font-variant-numeric: tabular-nums; display: flex; align-items: baseline; gap: 6px; }
+.price-val small { font: 600 12px var(--font-body); color: #6BBF59; }
+.price-val .hint { font: 500 14px var(--font-body); }
+.price-when { margin: 8px 0 0; font-size: 13px; }
+.price-when .link-btn { font-size: 13px; padding: 4px 0; }
+.sugg-prices .view-label { margin-top: 18px; }

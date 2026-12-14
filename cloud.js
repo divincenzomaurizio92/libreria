@@ -115,6 +115,7 @@ async function syncNow() {
     setCloudStatus('ok', '');
     if (changedLocally) { renderList(); refreshColors(); if (!$('view').hidden) { const b = state.books.find((x) => x.id === viewId); if (b) renderView(b); else hide('view'); } }
     if (typeof maybeRefreshDiscover === 'function') maybeRefreshDiscover(); // «Da scoprire»: una volta a settimana per tutta la famiglia
+    if (typeof coverPriceQueue === 'function') setTimeout(coverPriceQueue, 20000); // prezzi di copertina dei desideri, piano piano
   } catch (e) {
     console.warn('[Libreria] sincronizzazione', e);
     setCloudStatus('error', 'Sincronizzazione non riuscita: riprovo tra poco.');

@@ -8,15 +8,15 @@
 <script>document.documentElement.dataset.theme = 'night';</script>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Libreria">
-<link rel="manifest" href="manifest.webmanifest?v=80">
-<link rel="icon" href="icons/icon.svg?v=80" type="image/svg+xml">
-<link rel="apple-touch-icon" href="icons/icon-180.png?v=80">
+<link rel="manifest" href="manifest.webmanifest?v=81">
+<link rel="icon" href="icons/icon.svg?v=81" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-180.png?v=81">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="mobile-web-app-capable" content="yes">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,500;9..144,600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=80">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;1,9..144,400;1,9..144,500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=81">
 </head>
 <body>
 
@@ -578,7 +578,28 @@
 <div class="toast" id="toast" hidden role="status"></div>
 <div class="update-bar" id="update-bar" hidden role="status"><span>C'è una versione nuova dell'app</span><button class="btn primary" id="update-go">Aggiorna</button></div>
 
-<script src="vendor/zxing.min.js?v=80"></script>
+<script src="vendor/zxing.min.js?v=81"></script>
+<!-- ============ CARTOLINA DELLA CITAZIONE ============ -->
+<section class="sheet" id="qcard" hidden aria-label="Cartolina della citazione">
+  <div class="sheet-head">
+    <button class="btn ghost" id="qcard-close">Chiudi</button>
+    <h2>Cartolina</h2>
+    <span class="sheet-head-spacer"></span>
+  </div>
+  <div class="sheet-body qcard-body">
+    <div class="seg qcard-format" role="group" aria-label="Formato">
+      <button type="button" data-qformat="story" class="on" aria-pressed="true">Storia</button>
+      <button type="button" data-qformat="post" aria-pressed="false">Post</button>
+    </div>
+    <div class="qcard-preview"><img id="qcard-img" alt="Anteprima della cartolina"></div>
+    <div class="qcard-styles" id="qcard-styles" role="group" aria-label="Stile"></div>
+  </div>
+  <div class="qcard-bar">
+    <button class="btn ghost" id="qcard-save">Salva</button>
+    <button class="btn primary" id="qcard-share">Condividi</button>
+  </div>
+</section>
+
 <!-- ============ CITAZIONE DALLA FOTO DELLA PAGINA ============ -->
 <section class="sheet" id="qphoto" hidden aria-label="Citazione dalla foto della pagina">
   <div class="sheet-head">
@@ -599,8 +620,8 @@
   </div>
 </section>
 
-<script src="app.js?v=80"></script>
-<script src="vendor/supabase.min.js?v=80"></script>
-<script src="cloud.js?v=80"></script>
+<script src="app.js?v=81"></script>
+<script src="vendor/supabase.min.js?v=81"></script>
+<script src="cloud.js?v=81"></script>
 </body>
 </html>

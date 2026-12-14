@@ -20,7 +20,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 
 /* Numero di versione: va aumentato a ogni modifica, qui e nei ?v= di index.html,
    così il telefono scarica i file nuovi invece di usare quelli in memoria. */
-const APP_VERSION = 80; // va tenuto uguale al numero in version.json
+const APP_VERSION = 81; // va tenuto uguale al numero in version.json
 
 const STORAGE_KEY = 'libreria.v1';
 const DEFAULT_GENRES = [
@@ -2015,12 +2015,239 @@ function quotesHtml(b) {
     </div>`}
     ${qs.map((q) => (edit && q.id === edit.id ? form : `<blockquote class="quote"><p>«${esc(q.text.replace(/^[«"“]+|[»"”]+$/g, ''))}»</p>
       ${q.note ? `<div class="quote-note">${esc(q.note)}</div>` : ''}
-      <footer><span>${esc(quoteMeta(q))}</span><span class="quote-btns"><button class="link-btn" data-act="quote-edit" data-quote="${esc(q.id)}">Modifica</button><button class="link-btn" data-act="quote-del" data-quote="${esc(q.id)}" aria-label="Elimina la citazione">Elimina</button></span></footer></blockquote>`)).join('')}`;
+      <footer><span>${esc(quoteMeta(q))}</span><span class="quote-btns"><button class="link-btn" data-act="quote-card" data-quote="${esc(q.id)}">Condividi</button><button class="link-btn" data-act="quote-edit" data-quote="${esc(q.id)}">Modifica</button><button class="link-btn" data-act="quote-del" data-quote="${esc(q.id)}" aria-label="Elimina la citazione">Elimina</button></span></footer></blockquote>`)).join('')}`;
 }
 function addQuote(b, text, page, note) {
   b.quotes = [...quotesOf(b), { id: newId(), text, page: String(page || '').trim(), note: String(note || '').trim(), who: meNow(), at: Date.now() }];
   b.updatedAt = Date.now();
   saveState();
+}
+
+/* ---------- Cartolina della citazione (v81) ----------
+   Un'immagine da 1080 pixel per le storie (9:16) o i post (4:5) di Instagram, o per WhatsApp.
+   Cinque stili; si disegna su un canvas e si condivide con il menù del telefono. */
+const QCARD_STYLES = [['sera', 'Sera'], ['libro', 'Colore del libro'], ['carta', 'Carta e inchiostro'], ['evid', 'Evidenziatore'], ['pop', 'Pop']];
+let qcard = { bookId: '', quoteId: '', style: 'sera', format: 'story', img: null, url: '' };
+function qcWrap(ctx, text, maxW) {
+  const words = text.split(/\s+/).filter(Boolean), lines = [];
+  let line = '';
+  for (const w of words) {
+    const t = line ? line + ' ' + w : w;
+    if (ctx.measureText(t).width > maxW && line) { lines.push(line); line = w; } else line = t;
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+/* La frase va su più righe: si rimpicciolisce finché non sta nello spazio. */
+function qcFit(ctx, text, font, size, lh, maxW, maxH, min = 18) {
+  let sz = size, lines;
+  for (;;) {
+    ctx.font = font(sz);
+    lines = qcWrap(ctx, text, maxW);
+    if (lines.length * sz * lh <= maxH || sz <= min) break;
+    sz -= 1;
+  }
+  return { lines, size: sz, h: lines.length * sz * lh };
+}
+function qcRound(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x, y, w, h, r) : ctx.rect(x, y, w, h); }
+function qcCover(ctx, b, img, x, y, w, h, fs) {
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,.35)'; ctx.shadowBlur = 18; ctx.shadowOffsetY = 6;
+  qcRound(ctx, x, y, w, h, 4); ctx.fillStyle = bookColor(b); ctx.fill();
+  ctx.restore();
+  if (img) { ctx.save(); qcRound(ctx, x, y, w, h, 4); ctx.clip(); ctx.drawImage(img, x, y, w, h); ctx.restore(); return; }
+  // Senza copertina: un segnaposto con titolo e autore.
+  ctx.save(); ctx.fillStyle = inkOn(bookColor(b)); ctx.textBaseline = 'top';
+  const t = qcFit(ctx, b.title || '', (z) => `italic 600 ${z}px Fraunces`, fs, 1.1, w - 14, h * 0.6, 7);
+  let yy = y + h - 10 - t.h - fs;
+  for (const l of t.lines) { ctx.fillText(l, x + 7, yy); yy += t.size * 1.1; }
+  ctx.font = `600 ${Math.max(7, fs - 5)}px Figtree`; ctx.fillText(firstAuthor(b.authors).toUpperCase(), x + 7, yy + 4);
+  ctx.restore();
+}
+function qcDraw(ctx, W, H, q, b, img, style) {
+  const story = H > W * 1.5, text = q.text.replace(/^[«"“]+|[»"”]+$/g, '').trim();
+  const author = firstAuthor(b.authors) || '', title = b.title || '';
+  ctx.textBaseline = 'top'; ctx.textAlign = 'left';
+  if (style === 'sera') {
+    const pad = story ? 64 : 52;
+    ctx.fillStyle = '#1F1712'; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#E2A44B'; ctx.fillRect(pad, pad, W - 2 * pad, 3);
+    const cw = story ? 70 : 58, ch = story ? 105 : 87, mark = story ? 70 : 56, gap = story ? 36 : 24;
+    const f = qcFit(ctx, text, (z) => `italic 500 ${z}px Fraunces`, story ? 46 : 38, 1.25, W - 2 * pad, H - 2 * pad - mark - ch - 2 * gap - 60);
+    let y = (H - (mark + gap + f.h + gap + ch)) / 2;
+    ctx.fillStyle = '#E2A44B'; ctx.font = `500 ${story ? 150 : 120}px Fraunces`; ctx.fillText('“', pad - 4, y - (story ? 18 : 14));
+    y += mark + gap;
+    ctx.fillStyle = '#F1E4CF'; ctx.font = `italic 500 ${f.size}px Fraunces`;
+    for (const l of f.lines) { ctx.fillText(l, pad, y); y += f.size * 1.25; }
+    y += gap;
+    qcCover(ctx, b, img, pad, y, cw, ch, story ? 12 : 10);
+    ctx.fillStyle = '#F1E4CF'; ctx.font = `600 ${story ? 22 : 19}px Figtree`;
+    const tl = qcWrap(ctx, title, W - 2 * pad - cw - 18).slice(0, 2);
+    let ty = y + ch / 2 - (tl.length * (story ? 26 : 23) + (story ? 22 : 19)) / 2;
+    for (const l of tl) { ctx.fillText(l, pad + cw + 18, ty); ty += story ? 26 : 23; }
+    ctx.fillStyle = '#C9B79D'; ctx.font = `500 ${story ? 18 : 16}px Figtree`; ctx.fillText(author, pad + cw + 18, ty + 4);
+    ctx.fillStyle = '#E2A44B'; ctx.font = `600 ${story ? 15 : 13}px Figtree`; ctx.textAlign = 'right'; ctx.fillText('Libreria', W - pad, H - pad + 2);
+    return;
+  }
+  if (style === 'libro') {
+    const pad = story ? 60 : 48, bg = bookColor(b), ink = inkOn(bg);
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = 'rgba(0,0,0,.18)'; ctx.fillRect(0, 0, W, H);
+    const cw = story ? 170 : 104, ch = story ? 255 : 156, gap = story ? 40 : 22;
+    ctx.font = `italic 500 10px Fraunces`;
+    const f = qcFit(ctx, '«' + text + '»', (z) => `italic 500 ${z}px Fraunces`, story ? 42 : 32, 1.28, W - 2 * pad, H - 2 * pad - ch - 2 * gap - 90);
+    const foot = story ? 80 : 66;
+    let y = (H - (ch + gap + f.h + gap + foot)) / 2;
+    qcCover(ctx, b, img, (W - cw) / 2, y, cw, ch, story ? 26 : 16);
+    y += ch + gap;
+    ctx.fillStyle = ink; ctx.textAlign = 'center'; ctx.font = `italic 500 ${f.size}px Fraunces`;
+    for (const l of f.lines) { ctx.fillText(l, W / 2, y); y += f.size * 1.28; }
+    y += gap;
+    ctx.globalAlpha = 0.7; ctx.fillRect(W / 2 - 22, y, 44, 2); ctx.globalAlpha = 1;
+    y += 14;
+    ctx.font = `700 ${story ? 18 : 15}px Figtree`; if ('letterSpacing' in ctx) ctx.letterSpacing = '1.5px';
+    ctx.fillText(author.toUpperCase(), W / 2, y); if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+    ctx.globalAlpha = 0.85; ctx.font = `italic 400 ${story ? 20 : 17}px Fraunces`; ctx.fillText(title, W / 2, y + (story ? 28 : 24)); ctx.globalAlpha = 1;
+    return;
+  }
+  if (style === 'carta') {
+    const pad = story ? 72 : 56;
+    ctx.fillStyle = '#F3EBDD'; ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = '#C8B89C'; ctx.lineWidth = 1.5; ctx.strokeRect(pad / 2, pad / 2, W - pad, H - pad);
+    const gap = story ? 34 : 22;
+    const f = qcFit(ctx, text, (z) => `400 ${z}px Fraunces`, story ? 44 : 34, 1.3, W - 2 * pad, H - 2 * pad - 200);
+    const foot = story ? 60 : 52;
+    let y = (H - (16 + gap + f.h + gap + 22 + gap + foot)) / 2;
+    ctx.textAlign = 'center'; ctx.fillStyle = '#8A6A3E'; ctx.font = `600 ${story ? 14 : 12}px Figtree`;
+    if ('letterSpacing' in ctx) ctx.letterSpacing = '4px';
+    ctx.fillText('CITAZIONE', W / 2, y); if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+    y += 16 + gap;
+    ctx.fillStyle = '#2A2016'; ctx.font = `400 ${f.size}px Fraunces`;
+    for (const l of f.lines) { ctx.fillText(l, W / 2, y); y += f.size * 1.3; }
+    y += gap;
+    ctx.fillStyle = '#C8B89C'; ctx.fillRect(W / 2 - 64, y + 11, 40, 1); ctx.fillRect(W / 2 + 24, y + 11, 40, 1);
+    ctx.fillStyle = '#8A6A3E'; ctx.font = `400 20px Fraunces`; ctx.fillText('✦', W / 2, y);
+    y += 22 + gap;
+    ctx.fillStyle = '#2A2016'; ctx.font = `600 ${story ? 19 : 16}px Figtree`; if ('letterSpacing' in ctx) ctx.letterSpacing = '2.5px';
+    ctx.fillText(author.toUpperCase(), W / 2, y); if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+    ctx.fillStyle = '#5C4A35'; ctx.font = `italic 400 ${story ? 21 : 18}px Fraunces`; ctx.fillText(title, W / 2, y + (story ? 30 : 26));
+    return;
+  }
+  if (style === 'evid') {
+    const pad = story ? 56 : 44, m = pad - 20, footH = story ? 44 : 38;
+    ctx.fillStyle = '#2B211A'; ctx.fillRect(0, 0, W, H);
+    const px = m, py = m, pw = W - 2 * m, ph = H - 2 * m - footH;
+    ctx.save();
+    ctx.translate(W / 2, py + ph / 2); ctx.rotate(-1.2 * Math.PI / 180); ctx.translate(-W / 2, -(py + ph / 2));
+    ctx.shadowColor = 'rgba(0,0,0,.5)'; ctx.shadowBlur = 40; ctx.shadowOffsetY = 14;
+    qcRound(ctx, px, py, pw, ph, 6); ctx.fillStyle = '#F2E8D6'; ctx.fill();
+    ctx.shadowColor = 'transparent';
+    const inner = pw - 2 * (pad - 6), barH = story ? 14 : 11, barG = story ? 14 : 11;
+    const f = qcFit(ctx, text, (z) => `500 ${z}px Fraunces`, story ? 38 : 29, 1.45, inner - 8, ph - 2 * pad - 8 * (barH + barG));
+    const nb = story ? 6 : 3, na = story ? 5 : 3;
+    const total = nb * (barH + barG) + 6 + f.h + 6 + na * (barH + barG);
+    let y = py + (ph - total) / 2;
+    const bars = (n, widths) => { for (let i = 0; i < n; i++) { ctx.fillStyle = '#D9CDB6'; qcRound(ctx, px + pad - 6, y, inner * widths[i % widths.length], barH, 3); ctx.fill(); y += barH + barG; } };
+    bars(nb, [0.96, 0.92, 0.98, 0.88, 0.95, 0.7]);
+    y += 6;
+    ctx.font = `500 ${f.size}px Fraunces`;
+    for (const l of f.lines) {
+      const w = ctx.measureText(l).width;
+      ctx.fillStyle = 'rgba(242,183,70,.85)'; ctx.fillRect(px + pad - 10, y + f.size * 0.12, w + 8, f.size * 1.2);
+      ctx.fillStyle = '#2A2016'; ctx.fillText(l, px + pad - 6, y + f.size * 0.2);
+      y += f.size * 1.45;
+    }
+    y += 6;
+    bars(na, [0.94, 0.97, 0.9, 0.93, 0.6]);
+    ctx.restore();
+    const fy = H - m - footH + (story ? 16 : 12);
+    ctx.fillStyle = '#F1E4CF'; ctx.font = `600 ${story ? 19 : 16}px Figtree`;
+    const tt = title.length > 34 ? title.slice(0, 33) + '…' : title;
+    ctx.fillText(tt, m + 6, fy);
+    const tw = ctx.measureText(tt).width;
+    ctx.fillStyle = '#C9B79D'; ctx.font = `500 ${story ? 19 : 16}px Figtree`; ctx.fillText(' · ' + author, m + 6 + tw, fy);
+    ctx.fillStyle = '#E2A44B'; ctx.font = `600 ${story ? 13 : 11}px Figtree`; ctx.textAlign = 'right'; ctx.fillText('Libreria', W - m - 6, fy + 4);
+    return;
+  }
+  // Pop
+  const pad = story ? 60 : 48;
+  ctx.fillStyle = '#E2A44B'; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = '#1F1712'; ctx.font = `800 ${story ? 16 : 13}px Figtree`; if ('letterSpacing' in ctx) ctx.letterSpacing = '3px';
+  ctx.fillText('CITAZIONE', pad, pad + (story ? 18 : 14)); if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+  const r = story ? 27 : 21;
+  ctx.beginPath(); ctx.arc(W - pad - r, pad + r, r, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#E2A44B'; ctx.textAlign = 'center'; ctx.font = `600 ${story ? 44 : 34}px Fraunces`; ctx.fillText('“', W - pad - r, pad + r - (story ? 12 : 9));
+  ctx.textAlign = 'left';
+  const foot = story ? 90 : 76;
+  const f = qcFit(ctx, text, (z) => `800 ${z}px Figtree`, story ? 58 : 42, 1.05, W - 2 * pad, H - 2 * pad - 2 * r - foot - 60);
+  let y = pad + 2 * r + (H - 2 * pad - 2 * r - foot - f.h) / 2;
+  ctx.fillStyle = '#1F1712'; ctx.font = `800 ${f.size}px Figtree`;
+  for (const l of f.lines) { ctx.fillText(l, pad, y); y += f.size * 1.05; }
+  const by = H - pad - foot + 10;
+  ctx.fillRect(pad, by, W - 2 * pad, 3);
+  ctx.font = `700 ${story ? 22 : 18}px Figtree`; ctx.fillText(author, pad, by + 18);
+  ctx.font = `italic 500 ${story ? 20 : 17}px Fraunces`; ctx.fillText(title, pad, by + (story ? 48 : 42));
+}
+function qcLoadCover(b) {
+  return new Promise((resolve) => {
+    if (!b.cover) return resolve(null);
+    const img = new Image();
+    if (!/^data:/.test(b.cover)) img.crossOrigin = 'anonymous';
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = /^data:/.test(b.cover) ? b.cover : httpsUrl(b.cover);
+  });
+}
+async function qcRender(scale = 2) {
+  const b = state.books.find((x) => x.id === qcard.bookId);
+  const q = b && quotesOf(b).find((x) => x.id === qcard.quoteId);
+  if (!q) return null;
+  const W = 540, H = qcard.format === 'story' ? 960 : 675;
+  try { await Promise.all(['italic 500 40px Fraunces', '400 40px Fraunces', '500 40px Fraunces', '600 40px Figtree', '800 40px Figtree', 'italic 400 20px Fraunces'].map((f) => document.fonts.load(f))); } catch (e) { /* caratteri di riserva */ }
+  const c = document.createElement('canvas');
+  c.width = W * scale; c.height = H * scale;
+  const ctx = c.getContext('2d');
+  ctx.scale(scale, scale);
+  qcDraw(ctx, W, H, q, b, qcard.img, qcard.style);
+  try { c.toDataURL(); } catch (e) {
+    // La copertina viene da un sito che non permette di riusarla: si ridisegna con il segnaposto.
+    qcard.img = null; ctx.setTransform(scale, 0, 0, scale, 0, 0); qcDraw(ctx, W, H, q, b, null, qcard.style);
+  }
+  return c;
+}
+async function renderQcard() {
+  $('qcard-styles').innerHTML = QCARD_STYLES.map(([k, l]) => `<button type="button" class="chip${qcard.style === k ? ' on' : ''}" data-qstyle="${k}" aria-pressed="${qcard.style === k}">${l}</button>`).join('');
+  for (const bt of document.querySelectorAll('[data-qformat]')) { const on = bt.dataset.qformat === qcard.format; bt.classList.toggle('on', on); bt.setAttribute('aria-pressed', on); }
+  const c = await qcRender(1);
+  if (c) $('qcard-img').src = c.toDataURL('image/jpeg', 0.9);
+  $('qcard-img').className = qcard.format;
+}
+async function openQcard(b, quoteId) {
+  qcard = { ...qcard, bookId: b.id, quoteId, img: await qcLoadCover(b) };
+  show('qcard');
+  renderQcard();
+}
+async function qcBlob() {
+  const c = await qcRender(2);
+  return new Promise((resolve) => c.toBlob(resolve, 'image/jpeg', 0.92));
+}
+const qcFileName = () => { const b = state.books.find((x) => x.id === qcard.bookId); return 'citazione-' + (norm(b ? b.title : 'libro').replace(/\s+/g, '-').slice(0, 40) || 'libro') + '.jpg'; };
+async function qcShare() {
+  const blob = await qcBlob();
+  if (!blob) return toast('Non riesco a creare l\'immagine.');
+  const file = new File([blob], qcFileName(), { type: 'image/jpeg' });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file] }); } catch (e) { /* annullato */ }
+    return;
+  }
+  qcSaveBlob(blob);
+  toast('Il telefono non permette la condivisione diretta: ho salvato l\'immagine.');
+}
+function qcSaveBlob(blob) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = qcFileName();
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 }
 
 /* ---------- Foto della pagina: righe da toccare ---------- */
@@ -3551,7 +3778,7 @@ function hide(id) { $(id).hidden = true; scheduleBackSync(); }
    Il gesto o il tasto indietro chiude prima ciò che è aperto sopra l'elenco (anteprima, scheda,
    modulo, scanner…), poi l'elenco filtrato da un'etichetta, e solo alla fine esce dall'app.
    Si ottiene tenendo nella cronologia del browser una voce "di guardia" finché qualcosa è aperto. */
-const LAYERS = ['qphoto', 'sugg', 'pick', 'review', 'bulk', 'book', 'view', 'import', 'year', 'settings', 'manual', 'scanner', 'batch', 'arrange', 'filter-sheet'];
+const LAYERS = ['qcard', 'qphoto', 'sugg', 'pick', 'review', 'bulk', 'book', 'view', 'import', 'year', 'settings', 'manual', 'scanner', 'batch', 'arrange', 'filter-sheet'];
 let backGuard = false;
 let backPending = false;
 let backQueued = false;
@@ -3699,6 +3926,14 @@ function init() {
     if (b) startQuotePhoto(b, f);
   });
   $('qphoto-close').addEventListener('click', () => hide('qphoto'));
+  $('qcard-close').addEventListener('click', () => hide('qcard'));
+  $('qcard').addEventListener('click', (e) => {
+    const st = e.target.closest('[data-qstyle]'); if (st) { qcard.style = st.dataset.qstyle; setPref('libreria.qstyle', qcard.style); renderQcard(); return; }
+    const fm = e.target.closest('[data-qformat]'); if (fm) { qcard.format = fm.dataset.qformat; setPref('libreria.qformat', qcard.format); renderQcard(); }
+  });
+  qcard.style = pref('libreria.qstyle', 'sera'); qcard.format = pref('libreria.qformat', 'story');
+  $('qcard-share').addEventListener('click', qcShare);
+  $('qcard-save').addEventListener('click', async () => { const bl = await qcBlob(); if (bl) { qcSaveBlob(bl); toast('Immagine salvata.'); } });
   $('qphoto-page-box').addEventListener('click', (e) => {
     const l = e.target.closest('[data-qline]');
     if (!l) return;
@@ -3912,6 +4147,7 @@ function init() {
       if (act === 'quote-add') { quoteOpen = true; quoteEditId = ''; renderView(b); setTimeout(() => $('quote-text').focus(), 30); return; }
       if (act === 'quote-edit') { quoteOpen = true; quoteEditId = btn.dataset.quote; renderView(b); setTimeout(() => $('quote-text').focus(), 30); return; }
       if (act === 'quote-cancel') { quoteOpen = false; quoteEditId = ''; renderView(b); return; }
+      if (act === 'quote-card') { openQcard(b, btn.dataset.quote); return; }
       if (act === 'quote-save') {
         const text = $('quote-text').value.trim();
         if (!text) return toast('Scrivi la frase da ricordare.');

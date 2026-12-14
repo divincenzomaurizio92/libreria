@@ -8,15 +8,15 @@
 <script>document.documentElement.dataset.theme = 'night';</script>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Libreria">
-<link rel="manifest" href="manifest.webmanifest?v=78">
-<link rel="icon" href="icons/icon.svg?v=78" type="image/svg+xml">
-<link rel="apple-touch-icon" href="icons/icon-180.png?v=78">
+<link rel="manifest" href="manifest.webmanifest?v=79">
+<link rel="icon" href="icons/icon.svg?v=79" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-180.png?v=79">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="mobile-web-app-capable" content="yes">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,500;9..144,600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=78">
+<link rel="stylesheet" href="style.css?v=79">
 </head>
 <body>
 
@@ -111,6 +111,8 @@
       <span id="scan-batch-count">0 libri</span>
       <button class="btn primary" id="scan-batch-done">Ho finito</button>
     </div>
+    <button class="btn primary scan-cover-btn" id="scan-cover"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>Foto copertina</button>
+    <input type="file" id="scan-cover-file" accept="image/*" capture="environment" hidden>
     <div class="scan-actions">
       <button class="btn dark" id="scan-type">Scrivi l'ISBN</button>
       <label class="btn dark">Fotografa il codice
@@ -222,6 +224,7 @@
   </div>
   <form class="sheet-body" id="book-form" autocomplete="off">
     <p class="banner" id="book-banner" hidden></p>
+    <button type="button" class="btn primary wide book-cover-ai" id="book-cover-ai" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>Fotografa la copertina</button>
 
     <div class="cover-row">
       <div class="cover big" id="f-cover-view"></div>
@@ -575,7 +578,7 @@
 <div class="toast" id="toast" hidden role="status"></div>
 <div class="update-bar" id="update-bar" hidden role="status"><span>C'è una versione nuova dell'app</span><button class="btn primary" id="update-go">Aggiorna</button></div>
 
-<script src="vendor/zxing.min.js?v=78"></script>
+<script src="vendor/zxing.min.js?v=79"></script>
 <!-- ============ CITAZIONE DALLA FOTO DELLA PAGINA ============ -->
 <section class="sheet" id="qphoto" hidden aria-label="Citazione dalla foto della pagina">
   <div class="sheet-head">
@@ -596,8 +599,8 @@
   </div>
 </section>
 
-<script src="app.js?v=78"></script>
-<script src="vendor/supabase.min.js?v=78"></script>
-<script src="cloud.js?v=78"></script>
+<script src="app.js?v=79"></script>
+<script src="vendor/supabase.min.js?v=79"></script>
+<script src="cloud.js?v=79"></script>
 </body>
 </html>

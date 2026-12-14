@@ -1102,3 +1102,9 @@ body[data-page="wish"] .tabs { display: none; }
 .home-quote-book b { color: var(--ink); font-weight: 600; }
 body[data-page="quotes"] .top { display: none; }
 .list.page-quotes { padding-top: calc(16px + env(safe-area-inset-top)); }
+
+/* ---------- v79: foto della copertina ---------- */
+.scan-cover-btn { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 50px; margin-bottom: 10px; }
+.scan-cover-btn svg, .book-cover-ai svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.book-cover-ai { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 50px; margin: -4px 0 16px; }
+.book-cover-ai[hidden] { display: none; }

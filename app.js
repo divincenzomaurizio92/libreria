@@ -20,7 +20,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 
 /* Numero di versione: va aumentato a ogni modifica, qui e nei ?v= di index.html,
    così il telefono scarica i file nuovi invece di usare quelli in memoria. */
-const APP_VERSION = 78; // va tenuto uguale al numero in version.json
+const APP_VERSION = 79; // va tenuto uguale al numero in version.json
 
 const STORAGE_KEY = 'libreria.v1';
 const DEFAULT_GENRES = [
@@ -2067,6 +2067,7 @@ function openBook(book, opts = {}) {
   const banner = $('book-banner');
   banner.hidden = !opts.banner;
   banner.textContent = opts.banner || '';
+  $('book-cover-ai').hidden = !(opts.offerPhoto && canCoverAI());
   $('book-delete').hidden = isNew;
   $('book-save-next').hidden = !isNew;
   $('book-bought').hidden = isNew || !current.list;
@@ -2081,7 +2082,9 @@ function openBook(book, opts = {}) {
 }
 
 function renderFormCover() {
-  $('f-cover-view').outerHTML = coverHtml({ title: $('f-title').value, cover: current.book.cover }, true).replace('class="cover big"', 'class="cover big" id="f-cover-view"');
+  // (v79) l'id va sempre sul primo elemento: anche il segnaposto senza copertina deve restare aggiornabile.
+  const fcv = $('f-cover-view');
+  if (fcv) fcv.outerHTML = coverHtml({ title: $('f-title').value, authors: $('f-authors').value, cover: current.book.cover }, true).replace('<div ', '<div id="f-cover-view" ');
   $('f-cover-remove').hidden = !current.book.cover;
   // La scheda prende il colore della copertina.
   const b = current.book;
@@ -2344,6 +2347,150 @@ function fileToThumb(file, maxSide = 420) {
   });
 }
 
+/* ================= FOTO DELLA COPERTINA (v79) =================
+   Per i libri senza codice a barre (vecchi Oscar, volumi da edicola) e per cambiare la copertina:
+   il Bibliotecario legge titolo, autore ed editore, cerca l'edizione e indica i quattro angoli del libro;
+   l'app taglia e raddrizza la foto, che diventa la copertina. */
+const canCoverAI = () => typeof askClaude === 'function' && typeof cloud !== 'undefined' && cloud && cloud.lib && navigator.onLine !== false;
+function imageToCanvas(src, max = 1600) {
+  const w = src.videoWidth || src.naturalWidth || src.width, h = src.videoHeight || src.naturalHeight || src.height;
+  const k = Math.min(1, max / Math.max(w, h));
+  const c = document.createElement('canvas');
+  c.width = Math.round(w * k); c.height = Math.round(h * k);
+  c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
+  return c;
+}
+function fileToCanvas(file, max = 1600) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => { const c = imageToCanvas(img, max); URL.revokeObjectURL(url); resolve(c); };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Immagine non leggibile')); };
+    img.src = url;
+  });
+}
+/* Raddrizza il quadrilatero (angoli in alto a sinistra, alto a destra, basso a destra, basso a sinistra) in un rettangolo. */
+function warpQuad(src, pts, maxSide = 480) {
+  const d = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  const [p0, p1, p2, p3] = pts;
+  let W = (d(p0, p1) + d(p3, p2)) / 2, H = (d(p0, p3) + d(p1, p2)) / 2;
+  if (W < 40 || H < 40) return null;
+  const k = Math.min(1, maxSide / Math.max(W, H));
+  W = Math.round(W * k); H = Math.round(H * k);
+  // Dal quadrato unitario al quadrilatero (Heckbert): per ogni pixel d'arrivo si trova il punto nella foto.
+  const [x0, y0] = p0, [x1, y1] = p1, [x2, y2] = p2, [x3, y3] = p3;
+  const dx1 = x1 - x2, dx2 = x3 - x2, dx3 = x0 - x1 + x2 - x3, dy1 = y1 - y2, dy2 = y3 - y2, dy3 = y0 - y1 + y2 - y3;
+  let g = 0, hh = 0;
+  const den = dx1 * dy2 - dx2 * dy1;
+  if (Math.abs(dx3) > 1e-9 || Math.abs(dy3) > 1e-9) { if (Math.abs(den) < 1e-9) return null; g = (dx3 * dy2 - dx2 * dy3) / den; hh = (dx1 * dy3 - dx3 * dy1) / den; }
+  const a = x1 - x0 + g * x1, b = x3 - x0 + hh * x3, c = x0, dd = y1 - y0 + g * y1, e = y3 - y0 + hh * y3, f = y0;
+  const sw = src.width, sh = src.height;
+  const sdata = src.getContext('2d').getImageData(0, 0, sw, sh).data;
+  const out = document.createElement('canvas');
+  out.width = W; out.height = H;
+  const octx = out.getContext('2d');
+  const odata = octx.createImageData(W, H);
+  const o = odata.data;
+  for (let j = 0; j < H; j++) {
+    const v = (j + 0.5) / H;
+    for (let i = 0; i < W; i++) {
+      const u = (i + 0.5) / W;
+      const z = g * u + hh * v + 1;
+      let x = (a * u + b * v + c) / z, y = (dd * u + e * v + f) / z;
+      x = Math.max(0, Math.min(sw - 1.001, x - 0.5)); y = Math.max(0, Math.min(sh - 1.001, y - 0.5));
+      const xi = x | 0, yi = y | 0, fx = x - xi, fy = y - yi;
+      const i00 = (yi * sw + xi) * 4, i10 = i00 + 4, i01 = i00 + sw * 4, i11 = i01 + 4;
+      const k2 = (j * W + i) * 4;
+      for (let ch = 0; ch < 3; ch++) {
+        o[k2 + ch] = (sdata[i00 + ch] * (1 - fx) + sdata[i10 + ch] * fx) * (1 - fy) + (sdata[i01 + ch] * (1 - fx) + sdata[i11 + ch] * fx) * fy;
+      }
+      o[k2 + 3] = 255;
+    }
+  }
+  octx.putImageData(odata, 0, 0);
+  return out;
+}
+const canvasThumb = (c, max = 480) => imageToCanvas(c, max).toDataURL('image/jpeg', 0.76);
+/* Manda la foto al Bibliotecario. cerca=false: solo ritaglio e lettura, senza cercare l'edizione sul web. */
+async function coverAI(canvas, cerca = true) {
+  const immagine = canvas.toDataURL('image/jpeg', 0.82).split(',')[1];
+  const r = await askClaude({ azione: 'copertina', immagine, larghezza: canvas.width, altezza: canvas.height, cerca });
+  if (!r || !r.ok) throw new Error((r && r.error) || 'nessuna risposta');
+  let cropped = null;
+  if (Array.isArray(r.angoli)) { try { cropped = warpQuad(canvas, r.angoli); } catch (e) { cropped = null; } }
+  return { libro: r.libro || {}, cover: canvasThumb(cropped || canvas) };
+}
+/* Dalla risposta del Bibliotecario ai campi della scheda dell'app. */
+function bookFromCover(l) {
+  return {
+    title: l.titolo || '', subtitle: l.sottotitolo || '', authors: l.autori || '', publisher: l.editore || '',
+    year: l.anno || '', pages: l.pagine ? String(l.pagine) : '', isbn: l.isbn || '', lang: l.lingua || '',
+    series: l.collana || '', seriesNum: l.numero ? String(l.numero) : '',
+  };
+}
+/* Il libro c'è già? Per ISBN oppure per titolo e autore. */
+function findSameBook(d) {
+  if (d.isbn) { const x = state.books.find((b) => b.isbn === d.isbn); if (x) return x; }
+  const t = norm(d.title), a = norm(firstAuthor(d.authors));
+  if (!t) return null;
+  return state.books.find((b) => norm(b.title) === t && (!a || !b.authors || norm(firstAuthor(b.authors)) === a)) || null;
+}
+/* Con l'ISBN trovato si completano dai cataloghi trama, genere e quello che manca (la copertina resta la foto). */
+async function enrichFromCatalogs(d) {
+  if (!d.isbn) return d;
+  try {
+    const { data } = await lookupIsbn(d.isbn);
+    if (!data) return d;
+    for (const k of ['title', 'subtitle', 'authors', 'publisher', 'year', 'pages', 'lang', 'seriesNum']) if (!d[k] && data[k]) d[k] = data[k];
+    if (!d.plot && data.description) d.plot = data.description;
+    d.plotTried = true;
+    d._subjects = data.subjects;
+  } catch (e) { /* restano i dati letti dalla copertina */ }
+  return d;
+}
+/* Nello scanner: il fotogramma della fotocamera, oppure una foto scelta se la fotocamera non c'è. */
+function grabFrame() {
+  const v = $('video');
+  if (!scan.stream || !v.videoWidth) return null;
+  return imageToCanvas(v, 1600);
+}
+async function coverFromScanner(canvas) {
+  if (!canCoverAI()) return setScanStatus('Per riconoscere la copertina serve la libreria online (Impostazioni).');
+  if (navigator.vibrate) navigator.vibrate(40);
+  flashFrame('hit');
+  if (scan.mode === 'batch') {
+    batch.items.push({ isbn: '', state: 'wait', id: '', photo: canvas });
+    setScanStatus('Copertina presa. Avanti il prossimo');
+    renderBatchBar();
+    runBatch();
+    return;
+  }
+  scan.paused = true;
+  setScanStatus('✨ Il Bibliotecario legge la copertina…');
+  try {
+    const { libro, cover } = await coverAI(canvas, true);
+    const d = bookFromCover(libro);
+    const same = findSameBook(d);
+    if (scan.mode === 'check') {
+      scan.coverDraft = { ...d, cover };
+      if (same && same.isbn) return showCheckResult(same.isbn);
+      if (same) { showCheckResult('', '__none__'); scan.found = same; $('scan-answer').textContent = same.list ? 'È tra i desideri' : 'Sì, ce l\'avete già'; $('scan-detail').textContent = '«' + same.title + '»' + (same.list ? ' è nella lista ' + same.list + '.' : ' è in libreria' + (same.shelf ? ': ' + same.shelf : '') + '.'); $('scan-open').hidden = false; $('scan-wish').hidden = true; return; }
+      showCheckResult(d.isbn || '', d.isbn ? '' : '__none__');
+      $('scan-detail').textContent = '«' + d.title + '»' + (d.authors ? ' di ' + firstAuthor(d.authors) : '') + ' non è tra i vostri libri.';
+      return;
+    }
+    stopCamera(); hide('scanner');
+    if (same) return openBook(same, { banner: same.list ? 'Questo libro è già nella lista desideri «' + same.list + '».' : 'Questo libro è già in libreria.' });
+    await enrichFromCatalogs(d);
+    const s2 = suggestGenres(d._subjects, d.authors, d.plot);
+    delete d._subjects;
+    openBook({ ...d, cover, genres: s2.genres }, { banner: 'Riconosciuto dalla foto della copertina: controlla i dati prima di salvare.' });
+  } catch (e) {
+    scan.paused = false;
+    setScanStatus('Non sono riuscito a leggerla (' + (e.message || 'errore') + '). Riprova con più luce.');
+  }
+}
+
 /* Completa SOLO i campi vuoti: quello che è stato scritto a mano non viene toccato. */
 async function refillFromCatalogs() {
   const isbn = toIsbn13($('f-isbn').value);
@@ -2387,7 +2534,8 @@ async function handleIsbn(isbn) {
         ? 'Google Books non ha risposto (chiave non valida o limite giornaliero raggiunto). Puoi compilare la scheda a mano e completarla più tardi.'
         : failed
         ? 'Cataloghi non raggiungibili. Puoi compilare la scheda a mano e completarla più tardi.'
-        : 'Libro non trovato nei cataloghi. Compila la scheda a mano: l\'ISBN è già inserito.',
+        : 'Libro non trovato nei cataloghi. Fotografa la copertina: il Bibliotecario lo riconosce e compila la scheda. L\'ISBN è già inserito.',
+      offerPhoto: true,
     });
     return;
   }
@@ -2521,6 +2669,7 @@ async function onCode(text) {
     if (known) return openBook(known, { banner: 'Questo libro è già ' + (known.list ? 'nella lista «' + known.list + '».' : 'in libreria.') });
     return openManualForCode(code);
   }
+  scan.coverDraft = null;
   if (scan.mode === 'check') return showCheckResult(isbn);
   if (scan.mode === 'batch') return batchCode(isbn);
   stopCamera();
@@ -2602,6 +2751,24 @@ function batchCode(isbn, code) {
 const want0 = (item) => state.books.find((x) => x.id === item.id);
 async function batchLookup(item) {
   let found = null, failed = false;
+  if (item.photo) {
+    // Copertina fotografata nella raffica: la legge il Bibliotecario, poi i cataloghi completano.
+    try {
+      const { libro, cover } = await coverAI(item.photo, true);
+      item.photo = null;
+      const d = bookFromCover(libro);
+      if (findSameBook(d)) { item.state = 'dup'; return; }
+      await enrichFromCatalogs(d);
+      const subj = d._subjects; delete d._subjects;
+      const b = { id: newId(), addedAt: Date.now(), updatedAt: Date.now(), owners: [], list: '', status: '', ...d, cover,
+        genres: suggestGenres(subj, d.authors, d.plot).genres.filter((g) => state.genres.includes(g)) };
+      state.books.push(b);
+      item.id = b.id; item.isbn = b.isbn || '';
+      item.state = 'ok';
+    } catch (e) { item.photo = null; item.state = 'failed'; item.err = e.message || ''; }
+    saveState();
+    return;
+  }
   if (!item.isbn && item.q) {
     // Libro importato senza ISBN: si cerca per titolo e autore, e si prende il primo con lo stesso titolo.
     try {
@@ -2654,6 +2821,8 @@ async function runBatch() {
       await batchLookup(item);
       const b = state.books.find((x) => x.id === item.id);
       if (scan.mode === 'batch' && !$('scanner').hidden && b) setScanStatus(item.state === 'ok' ? '✓ ' + (b.title || item.isbn) : 'Non trovato: lo completi alla fine');
+      else if (scan.mode === 'batch' && !$('scanner').hidden && item.state === 'dup') setScanStatus('Quella copertina è di un libro che avete già');
+      else if (scan.mode === 'batch' && !$('scanner').hidden && item.state === 'failed' && !item.isbn) setScanStatus('Copertina non letta: riprova con più luce');
       renderBatchBar();
       if (!$('batch').hidden) renderBatch();
     }
@@ -2668,7 +2837,7 @@ function renderBatchBar() {
   const on = scan.mode === 'batch';
   $('scan-batch-bar').hidden = !on;
   if (!on) return;
-  const n = batch.items.length, wait = batch.items.filter((x) => x.state === 'wait').length;
+  const n = batch.items.filter((x) => x.state !== 'dup').length, wait = batch.items.filter((x) => x.state === 'wait').length;
   $('scan-batch-count').textContent = (n === 1 ? '1 libro' : n + ' libri') + (wait ? ' · ' + wait + ' in ricerca' : '');
   $('scan-batch-done').disabled = !n;
 }
@@ -3983,10 +4152,12 @@ function init() {
   $('scan-again').addEventListener('click', () => setScanMode('check'));
   $('scan-open').addEventListener('click', () => { const b = scan.found; closeScanner(); if (b) openView(b); });
   $('scan-wish').addEventListener('click', async () => {
-    const isbn = scan.isbn, code = scan.code;
+    const isbn = scan.isbn, code = scan.code, draft = scan.coverDraft;
+    scan.coverDraft = null;
     closeScanner();
     viewMode = 'wish';
     renderList();
+    if (draft && !isbn) return openBook({ ...draft, genres: [] }, { banner: 'Riconosciuto dalla foto della copertina: scegli la lista e salva.' });
     if (!isbn) return openManualForCode(code);
     toast('Cerco il libro…');
     await handleIsbn(isbn);
@@ -3994,6 +4165,17 @@ function init() {
   $('scan-torch').addEventListener('click', toggleTorch);
   $('scan-type').addEventListener('click', () => { closeScanner(); openManual(); });
   $('scan-photo').addEventListener('change', (e) => { if (e.target.files[0]) scanFromPhoto(e.target.files[0]); e.target.value = ''; });
+  $('scan-cover').addEventListener('click', () => {
+    if (scan.paused && scan.mode !== 'check') return;
+    const c = grabFrame();
+    if (c) coverFromScanner(c); else $('scan-cover-file').click();
+  });
+  $('scan-cover-file').addEventListener('change', async (e) => {
+    const f = e.target.files[0]; e.target.value = '';
+    if (!f) return;
+    try { coverFromScanner(await fileToCanvas(f)); } catch (err) { setScanStatus('Foto non leggibile, riprova.'); }
+  });
+  $('book-cover-ai').addEventListener('click', () => $('f-cover-file').click());
 
   // Aggiunta a mano
   $('btn-manual').addEventListener('click', openManual);
@@ -4130,7 +4312,35 @@ function init() {
     const file = e.target.files[0];
     e.target.value = '';
     if (!file) return;
-    try { current.book.cover = await fileToThumb(file); renderFormCover(); } catch (err) { toast('Foto non leggibile, riprova.'); }
+    if (!canCoverAI()) {
+      try { current.book.cover = await fileToThumb(file); renderFormCover(); } catch (err) { toast('Foto non leggibile, riprova.'); }
+      return;
+    }
+    // Il Bibliotecario ritaglia la copertina e, se la scheda è vuota, la riconosce e compila i campi.
+    const empty = !$('f-title').value.trim();
+    toast(empty ? '✨ Il Bibliotecario riconosce il libro…' : '✨ Ritaglio la copertina…');
+    let canvas;
+    try { canvas = await fileToCanvas(file); } catch (err) { return toast('Foto non leggibile, riprova.'); }
+    try {
+      const { libro, cover } = await coverAI(canvas, empty);
+      current.book.cover = cover;
+      if (empty) {
+        const d = await enrichFromCatalogs(bookFromCover(libro));
+        for (const k of ['title', 'subtitle', 'authors', 'publisher', 'year', 'pages', 'isbn', 'series', 'seriesNum', 'plot']) {
+          if (!d[k] || $('f-' + k).value.trim()) continue;
+          if (k === 'isbn' && state.books.some((b) => b.isbn === d.isbn && b.id !== current.book.id)) continue;
+          $('f-' + k).value = d[k];
+        }
+        if (d.lang && !current.book.lang) current.book.lang = d.lang;
+        if (!current.selected.size) { const g = suggestGenres(d._subjects, d.authors, d.plot).genres; g.forEach((x) => current.selected.add(x)); renderFormGenres(); }
+        markMissing();
+        toast('Libro riconosciuto: controlla i dati.');
+      } else toast('Copertina ritagliata.');
+      renderFormCover();
+    } catch (err) {
+      try { current.book.cover = await fileToThumb(file); renderFormCover(); } catch (e2) { /* niente */ }
+      toast('Il Bibliotecario non ha risposto: ho messo la foto intera.');
+    }
   });
   $('f-cover-remove').addEventListener('click', () => { current.book.cover = ''; renderFormCover(); });
 
@@ -4238,6 +4448,11 @@ function init() {
 }
 
 function openManualForCode(code) {
+  if (canCoverAI()) {
+    // Codice da edicola o interno: si parte dalla foto della copertina, con il codice già nella scheda.
+    openBook({ barcode: code, genres: [] }, { banner: 'Il codice ' + code + ' non è un ISBN (volume da edicola o libro vecchio). Fotografa la copertina: il Bibliotecario riconosce il libro e compila la scheda.', offerPhoto: true });
+    return;
+  }
   openManual();
   pendingBarcode = code;
   $('manual-title').textContent = 'Libro senza ISBN';

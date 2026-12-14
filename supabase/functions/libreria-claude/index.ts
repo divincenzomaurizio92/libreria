@@ -4,6 +4,10 @@
 // Chiave: LIBRERIA_ANTHROPIC_KEY se c'è (per tenere i costi separati), altrimenti ANTHROPIC_API_KEY già usata dall'HUB.
 //  · {azione: "autore", nome, lingua, vostri: [{titolo, numero}]} → { ok, libri: [{titolo, saga, numero, anno, editore, isbn, prezzo, nota}], costo }
 //  · {azione: "scopri", preferiti: [{titolo, autore, voto}], generi: [..], temi: [..], avete: [titoli]}
+//  · {azione: "copertina", immagine: base64 JPEG, larghezza, altezza, cerca: true|false}
+//      → { ok, libro: {titolo, sottotitolo, autori, editore, collana, numero, anno, isbn, pagine, lingua}, angoli: [[x,y]×4] in pixel o null, costo }   (libri senza codice a barre, e ritaglio della copertina)
+//  · {azione: "prezzi", titolo, autore, editore, isbn, solo_copertina: true|false}
+//      → { ok, copertina: prezzo di copertina in euro o null, negozi: [{negozio, prezzo, url, sconto}] (vuoto con solo_copertina), costo }
 //  · {azione: "pagina", immagine: base64 JPEG} → { ok, pagina: numero o null, righe: [testo di ogni riga], costo }   (citazioni: foto della pagina)
 //      → { ok, fonte, settimana, bestseller: [{posizione, titolo, autore, isbn, editore}], amazon: [idem], simili: [{titolo, autore, isbn, editore, simile_a}], costo }   (sezione «Da scoprire», una volta a settimana)
 const SB = Deno.env.get("SUPABASE_URL")!;
@@ -28,7 +32,7 @@ async function membro(auth: string): Promise<boolean> {
 }
 
 // Una domanda a Claude con la ricerca sul web; «pause_turn» = Claude non ha finito di cercare, si continua.
-async function chiedi(prompt: string, ricerche = 5, pagine = 0): Promise<{ testo: string; costo: number; err?: string }> {
+async function chiedi(prompt: any, ricerche = 5, pagine = 0): Promise<{ testo: string; costo: number; err?: string }> {
   const key = Deno.env.get("LIBRERIA_ANTHROPIC_KEY") || Deno.env.get("ANTHROPIC_API_KEY");
   if (!key) return { testo: "", costo: 0, err: "manca la chiave" };
   const messages: any[] = [{ role: "user", content: prompt }];
@@ -38,9 +42,9 @@ async function chiedi(prompt: string, ricerche = 5, pagine = 0): Promise<{ testo
       method: "POST",
       headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "Content-Type": "application/json" },
       body: JSON.stringify({ model: MODELLO, max_tokens: 5000, output_config: { effort: "low" }, messages, // poco ragionamento: risposta più rapida
-        tools: [{ type: "web_search_20250305", name: "web_search", max_uses: ricerche, user_location: { type: "approximate", country: "IT", timezone: "Europe/Rome" } },
+        tools: (ricerche || pagine) ? [...(ricerche ? [{ type: "web_search_20250305", name: "web_search", max_uses: ricerche, user_location: { type: "approximate", country: "IT", timezone: "Europe/Rome" } }] : []),
           // Aprire una pagina intera (es. la classifica completa) quando la ricerca ne mostra solo un pezzo.
-          ...(pagine ? [{ type: "web_fetch_20250910", name: "web_fetch", max_uses: pagine, max_content_tokens: 12000 }] : [])] }),
+          ...(pagine ? [{ type: "web_fetch_20250910", name: "web_fetch", max_uses: pagine, max_content_tokens: 12000 }] : [])] : undefined }),
     });
     const j = await r.json();
     tin += Number(j?.usage?.input_tokens || 0); tout += Number(j?.usage?.output_tokens || 0); cerche += Number(j?.usage?.server_tool_use?.web_search_requests || 0);
@@ -179,6 +183,70 @@ async function pagina(b: any) {
   return { ok: true, pagina: n > 0 && n < 5000 ? Math.round(n) : null, righe, costo };
 }
 
+// Copertina: dalla foto si leggono titolo, autore ed editore, si trovano i quattro angoli per ritagliarla
+// e, se serve, si cerca sul web l'edizione (ISBN, anno, pagine). Per i libri senza codice a barre.
+async function copertina(b: any) {
+  const img = String(b.immagine || "");
+  if (!/^[A-Za-z0-9+/=]+$/.test(img) || img.length < 1000 || img.length > 7_000_000) return { ok: false, error: "foto non valida" };
+  const W = Math.round(Number(b.larghezza) || 0), H = Math.round(Number(b.altezza) || 0);
+  const cerca = b.cerca !== false;
+  const testo = `Questa è la foto della copertina di un libro della nostra libreria di casa (foto di ${W}×${H} pixel).\n`
+    + `1) Leggi dalla copertina: titolo, sottotitolo, autore o autori, editore, collana e numero nella collana se ci sono.\n`
+    + `2) Trova i quattro angoli della SOLA copertina anteriore (senza dorso, tavolo, dita o sfondo), in pixel della foto, nell'ordine: in alto a sinistra, in alto a destra, in basso a destra, in basso a sinistra. Se la copertina riempie tutta la foto, usa gli angoli della foto.\n`
+    + (cerca ? `3) Con una ricerca sul web (IBS, Feltrinelli, Mondadori Store, Amazon.it, Libraccio, il sito dell'editore) trova l'edizione italiana che corrisponde a questa copertina: ISBN-13, anno di questa edizione, numero di pagine. Se è un vecchio volume senza ISBN (Oscar Mondadori anni '70, volumi da edicola) indica almeno l'anno se lo trovi, e isbn null.\n` : `3) Non cercare sul web.\n`)
+    + `Non inventare: quello che non sai mettilo null.\n`
+    + `Rispondi SOLO con il JSON: {"titolo", "sottotitolo", "autori" (separati da virgola), "editore" (senza la parola Editore), "collana", "numero", "anno", "isbn", "pagine", "lingua" (it, en…), "angoli": [[x,y],[x,y],[x,y],[x,y]]}`;
+  const content = [{ type: "image", source: { type: "base64", media_type: "image/jpeg", data: img } }, { type: "text", text: testo }];
+  const r = await chiedi(content, cerca ? 2 : 0, 0);
+  if (r.err) return { ok: false, error: r.err };
+  const j = jsonDa(r.testo);
+  if (!j || !j.titolo) return { ok: false, error: "non riesco a leggere la copertina: riprova con più luce e il libro dritto", costo: r.costo };
+  let angoli: number[][] | null = null;
+  if (Array.isArray(j.angoli) && j.angoli.length === 4 && j.angoli.every((p: any) => Array.isArray(p) && p.length === 2 && p.every((v: any) => Number.isFinite(Number(v))))) {
+    angoli = j.angoli.map((p: any) => [Math.max(0, Math.min(W || 1e5, Math.round(Number(p[0])))), Math.max(0, Math.min(H || 1e5, Math.round(Number(p[1]))))]);
+  }
+  const isbn = String(j.isbn || "").replace(/[- ]/g, "");
+  const libro = {
+    titolo: s(j.titolo, 200), sottotitolo: j.sottotitolo ? s(j.sottotitolo, 200) : null, autori: j.autori ? s(j.autori, 200) : null,
+    editore: j.editore ? s(j.editore, 80).replace(/\s+Editore$/i, "") : null, collana: j.collana ? s(j.collana, 80) : null,
+    numero: Number(j.numero) > 0 && Number(j.numero) < 10000 ? Number(j.numero) : null,
+    anno: /^\d{4}$/.test(String(j.anno)) ? String(j.anno) : null, isbn: /^97[89]\d{10}$/.test(isbn) ? isbn : null,
+    pagine: Number(j.pagine) > 0 && Number(j.pagine) < 10000 ? Math.round(Number(j.pagine)) : null, lingua: j.lingua ? s(j.lingua, 5) : null,
+  };
+  return { ok: true, libro, angoli, costo: r.costo };
+}
+
+// Prezzi: il prezzo di copertina (una volta per libro) e, su richiesta, quello di oggi nei quattro negozi collegati.
+const NEGOZI = ["Amazon", "IBS", "Feltrinelli", "Mondadori"];
+async function prezzi(b: any) {
+  const titolo = s(b.titolo, 200), autore = s(b.autore, 120), editore = s(b.editore, 80);
+  const isbn = /^97[89]\d{10}$/.test(String(b.isbn || "")) ? String(b.isbn) : "";
+  if (!titolo && !isbn) return { ok: false, error: "manca il libro" };
+  const solo = b.solo_copertina === true;
+  const chi = `«${titolo}»${autore ? " di " + autore : ""}${editore ? ", " + editore : ""}${isbn ? ", ISBN " + isbn : ""}`;
+  const prompt = solo
+    ? `Trova il prezzo di copertina in euro (prezzo pieno dell'editore, senza sconti) dell'edizione italiana del libro ${chi}. Basta una ricerca.\n`
+      + `Non inventare: se non lo trovi metti null.\nRispondi SOLO con il JSON: {"copertina": numero o null}`
+    : `Libro: ${chi}.\nTrova il prezzo di OGGI di questa edizione (stesso ISBN se c'è) sui siti italiani di questi negozi: Amazon.it, IBS.it, lafeltrinelli.it, mondadoristore.it. Indica anche il prezzo di copertina (prezzo pieno dell'editore).\n`
+      + `Sii rapido: cerca l'ISBN o il titolo e usa i risultati; apri una pagina solo se il prezzo non si vede.\n`
+      + `Per ogni negozio metti il prezzo in euro della versione cartacea nuova (non usato, non ebook) e l'indirizzo della pagina del libro; se non lo trovi metti prezzo null. Non inventare.\n`
+      + `Rispondi SOLO con il JSON: {"copertina": numero o null, "negozi": [{"negozio": "Amazon"|"IBS"|"Feltrinelli"|"Mondadori", "prezzo": numero o null, "url": indirizzo o null}]}`;
+  const r = await chiedi(prompt, solo ? 1 : 4, solo ? 0 : 2);
+  if (r.err) return { ok: false, error: r.err };
+  const j = jsonDa(r.testo);
+  if (!j) return { ok: false, error: "risposta non leggibile", costo: r.costo };
+  const euro = (v: any) => { const n = Number(String(v ?? "").replace(",", ".")); return n > 0 && n < 1000 ? Math.round(n * 100) / 100 : null; };
+  const copertina = euro(j.copertina);
+  const dominio: Record<string, RegExp> = { Amazon: /^https:\/\/(www\.)?amazon\.it\//, IBS: /^https:\/\/(www\.)?ibs\.it\//, Feltrinelli: /^https:\/\/(www\.)?lafeltrinelli\.it\//, Mondadori: /^https:\/\/(www\.)?mondadoristore\.it\// };
+  const negozi = solo ? [] : NEGOZI.map((n) => {
+    const x = (Array.isArray(j.negozi) ? j.negozi : []).find((y: any) => String(y?.negozio || "").toLowerCase().startsWith(n.toLowerCase().slice(0, 4)));
+    const prezzo = euro(x?.prezzo);
+    const url = x && dominio[n].test(String(x.url || "")) ? String(x.url).slice(0, 400) : null;
+    return { negozio: n, prezzo, url, sconto: prezzo && copertina && prezzo < copertina ? Math.round((1 - prezzo / copertina) * 100) : null };
+  });
+  return { ok: true, copertina, negozi, costo: r.costo };
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   if (req.method !== "POST") return out({ ok: false, error: "solo POST" }, 405);
@@ -188,6 +256,8 @@ Deno.serve(async (req) => {
     if (b.azione === "autore") return out(await autore(b));
     if (b.azione === "scopri") return out(await scopri(b));
     if (b.azione === "pagina") return out(await pagina(b));
+    if (b.azione === "copertina") return out(await copertina(b));
+    if (b.azione === "prezzi") return out(await prezzi(b));
     return out({ ok: false, error: "azione sconosciuta" }, 400);
   } catch (e) { return out({ ok: false, error: String((e as Error).message || e).slice(0, 300) }, 500); }
 });

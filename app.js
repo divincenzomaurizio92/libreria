@@ -20,7 +20,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 
 /* Numero di versione: va aumentato a ogni modifica, qui e nei ?v= di index.html,
    così il telefono scarica i file nuovi invece di usare quelli in memoria. */
-const APP_VERSION = 83; // va tenuto uguale al numero in version.json
+const APP_VERSION = 84; // va tenuto uguale al numero in version.json
 
 const STORAGE_KEY = 'libreria.v1';
 const DEFAULT_GENRES = [
@@ -2378,6 +2378,7 @@ function quoteDayHtml() {
       <span class="home-quote-text">«${esc(q.text.replace(/^[«"“]+|[»"”]+$/g, ''))}»</span>
       <span class="home-quote-book">${coverHtml(b)}<span><b>${esc(b.title)}</b><span>${esc([firstAuthor(b.authors), q.who ? 'salvata da ' + q.who : ''].filter(Boolean).join(' · '))}</span></span></span>
     </button>
+    <button type="button" class="btn ghost home-quote-share" data-qshare="${esc(b.id)}" data-quote="${esc(q.id)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg>Condividi</button>
   </section>`;
 }
 
@@ -3948,6 +3949,8 @@ function init() {
   // Citazioni: ricerca, persona, ritorno alla Home; foto della pagina.
   $('list').addEventListener('input', (e) => { if (e.target.id === 'quotes-q') { quotesQ = e.target.value; renderQuotesList(); } });
   $('list').addEventListener('click', (e) => {
+    const sh = e.target.closest('[data-qshare]');
+    if (sh) { e.stopImmediatePropagation(); const b = state.books.find((x) => x.id === sh.dataset.qshare); if (b) openQcard(b, sh.dataset.quote); return; }
     const w = e.target.closest('[data-qwho]');
     if (w) { e.stopImmediatePropagation(); quotesWho = w.dataset.qwho; renderQuotesPage(); return; }
     if (e.target.closest('[data-home-go]')) { e.stopImmediatePropagation(); goHome(); }

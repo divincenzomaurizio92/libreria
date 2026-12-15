@@ -1139,3 +1139,7 @@ body[data-page="quotes"] .top { display: none; }
 /* v83: sei stili con nomi di una parola, su due righe da tre */
 .qcard-styles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; width: 100%; max-width: 380px; }
 .qcard-styles .chip { justify-content: center; text-align: center; min-height: 44px; }
+/* v84: Condividi nella Frase del giorno */
+.home-quote-share { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 46px; margin-top: 12px; }
+.home-quote-share svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.home-quote-book .ph-cover > *, .quote-row .ph-cover > * { visibility: hidden; } /* copertine minuscole senza immagine: solo il colore */

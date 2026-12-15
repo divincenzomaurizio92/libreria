@@ -20,7 +20,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 
 /* Numero di versione: va aumentato a ogni modifica, qui e nei ?v= di index.html,
    così il telefono scarica i file nuovi invece di usare quelli in memoria. */
-const APP_VERSION = 81; // va tenuto uguale al numero in version.json
+const APP_VERSION = 82; // va tenuto uguale al numero in version.json
 
 const STORAGE_KEY = 'libreria.v1';
 const DEFAULT_GENRES = [
@@ -2026,7 +2026,7 @@ function addQuote(b, text, page, note) {
 /* ---------- Cartolina della citazione (v81) ----------
    Un'immagine da 1080 pixel per le storie (9:16) o i post (4:5) di Instagram, o per WhatsApp.
    Cinque stili; si disegna su un canvas e si condivide con il menù del telefono. */
-const QCARD_STYLES = [['sera', 'Sera'], ['libro', 'Colore del libro'], ['carta', 'Carta e inchiostro'], ['evid', 'Evidenziatore'], ['pop', 'Pop']];
+const QCARD_STYLES = [['sera', 'Sera'], ['libro', 'Colore del libro'], ['carta', 'Carta e inchiostro'], ['evid', 'Evidenziatore'], ['pop', 'Pop'], ['locandina', 'Locandina']];
 let qcard = { bookId: '', quoteId: '', style: 'sera', format: 'story', img: null, url: '' };
 function qcWrap(ctx, text, maxW) {
   const words = text.split(/\s+/).filter(Boolean), lines = [];
@@ -2167,6 +2167,40 @@ function qcDraw(ctx, W, H, q, b, img, style) {
     const tw = ctx.measureText(tt).width;
     ctx.fillStyle = '#C9B79D'; ctx.font = `500 ${story ? 19 : 16}px Figtree`; ctx.fillText(' · ' + author, m + 6 + tw, fy);
     ctx.fillStyle = '#E2A44B'; ctx.font = `600 ${story ? 13 : 11}px Figtree`; ctx.textAlign = 'right'; ctx.fillText('Libreria', W - m - 6, fy + 4);
+    return;
+  }
+  if (style === 'locandina') {
+    // La copertina a tutta larghezza in alto, che sfuma nel buio dove sta la frase (come la locandina di un film).
+    const pad = story ? 56 : 44, topH = Math.round(H * (story ? 0.56 : 0.5));
+    ctx.fillStyle = '#120D0A'; ctx.fillRect(0, 0, W, H);
+    if (img) {
+      const k = Math.max(W / img.width, topH / img.height), iw = img.width * k, ih = img.height * k;
+      ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, topH); ctx.clip();
+      ctx.drawImage(img, (W - iw) / 2, Math.min(0, (topH - ih) * 0.3), iw, ih);
+      ctx.restore();
+    } else {
+      const bg = bookColor(b);
+      ctx.fillStyle = bg; ctx.fillRect(0, 0, W, topH);
+      ctx.fillStyle = inkOn(bg); ctx.globalAlpha = 0.9;
+      const t = qcFit(ctx, title, (z) => `italic 600 ${z}px Fraunces`, story ? 54 : 44, 1.1, W - 2 * pad, topH * 0.5);
+      let ty = pad + 10;
+      ctx.font = `italic 600 ${t.size}px Fraunces`;
+      for (const l of t.lines) { ctx.fillText(l, pad, ty); ty += t.size * 1.1; }
+      ctx.globalAlpha = 1;
+    }
+    const g = ctx.createLinearGradient(0, topH * 0.35, 0, topH + 2);
+    g.addColorStop(0, 'rgba(18,13,10,0)'); g.addColorStop(1, 'rgba(18,13,10,1)');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, topH + 2);
+    const foot = story ? 70 : 58;
+    const f = qcFit(ctx, text, (z) => `italic 500 ${z}px Fraunces`, story ? 40 : 30, 1.25, W - 2 * pad, H - topH * 0.82 - pad - foot - 20);
+    let y = H - pad - foot - f.h - (story ? 20 : 12);
+    ctx.fillStyle = '#FFF6EA'; ctx.font = `italic 500 ${f.size}px Fraunces`;
+    for (const l of f.lines) { ctx.fillText(l, pad, y); y += f.size * 1.25; }
+    const fy = H - pad - foot + (story ? 26 : 20);
+    ctx.fillStyle = '#E2A44B'; ctx.fillRect(pad, fy - 14, 36, 3);
+    ctx.font = `700 ${story ? 17 : 14}px Figtree`; if ('letterSpacing' in ctx) ctx.letterSpacing = '2px';
+    ctx.fillText(author.toUpperCase(), pad, fy); if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+    ctx.fillStyle = '#CDBBA3'; ctx.font = `italic 400 ${story ? 19 : 16}px Fraunces`; ctx.fillText(title, pad, fy + (story ? 26 : 22));
     return;
   }
   // Pop

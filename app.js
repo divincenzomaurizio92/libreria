@@ -20,7 +20,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 
 /* Numero di versione: va aumentato a ogni modifica, qui e nei ?v= di index.html,
    così il telefono scarica i file nuovi invece di usare quelli in memoria. */
-const APP_VERSION = 84; // va tenuto uguale al numero in version.json
+const APP_VERSION = 85; // va tenuto uguale al numero in version.json
 
 const STORAGE_KEY = 'libreria.v1';
 const DEFAULT_GENRES = [
@@ -2355,11 +2355,14 @@ function renderQuotesList() {
   const words = norm(quotesQ).split(/\s+/).filter(Boolean);
   const items = allQuotes().filter(({ q, b }) => (!quotesWho || q.who === quotesWho)
     && words.every((w) => norm(q.text + ' ' + (q.note || '') + ' ' + b.title + ' ' + (b.authors || '')).includes(w)));
-  box.innerHTML = items.length ? items.map(({ q, b }) => `<button class="quote-row" data-id="${esc(b.id)}">
+  box.innerHTML = items.length ? items.map(({ q, b }) => `<div class="quote-row">
+      <button class="quote-row-open" data-id="${esc(b.id)}">
       ${coverHtml(b)}
       <span class="quote-row-text"><span class="quote-row-q">«${esc(q.text.replace(/^[«"“]+|[»"”]+$/g, ''))}»</span>
       <span class="quote-row-meta"><b>${esc(b.title)}</b>${b.authors ? ' · ' + esc(firstAuthor(b.authors)) : ''}${quoteMeta(q) ? ' · ' + esc(quoteMeta(q)) : ''}</span></span>
-    </button>`).join('') : '<div class="empty"><strong>Nessuna frase trovata</strong>Prova un\'altra parola.</div>';
+      </button>
+      <button type="button" class="quote-row-share" data-qshare="${esc(b.id)}" data-quote="${esc(q.id)}" aria-label="Condividi la citazione come cartolina"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg><span>Condividi</span></button>
+    </div>`).join('') : '<div class="empty"><strong>Nessuna frase trovata</strong>Prova un\'altra parola.</div>';
 }
 /* Frase del giorno: ogni giorno una diversa, uguale per tutto il giorno. */
 function quoteOfDay() {

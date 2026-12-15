@@ -20,7 +20,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 
 /* Numero di versione: va aumentato a ogni modifica, qui e nei ?v= di index.html,
    così il telefono scarica i file nuovi invece di usare quelli in memoria. */
-const APP_VERSION = 85; // va tenuto uguale al numero in version.json
+const APP_VERSION = 86; // va tenuto uguale al numero in version.json
 
 const STORAGE_KEY = 'libreria.v1';
 const DEFAULT_GENRES = [
@@ -2064,7 +2064,28 @@ function qcCover(ctx, b, img, x, y, w, h, fs) {
   ctx.font = `600 ${Math.max(7, fs - 5)}px Figtree`; ctx.fillText(firstAuthor(b.authors).toUpperCase(), x + 7, yy + 4);
   ctx.restore();
 }
+/* Il simbolo dell'app, piccolo e sempre nello stesso angolo (in basso a destra), in ogni stile. */
+let qcIcon = null;
+function qcLoadIcon() {
+  if (qcIcon) return Promise.resolve(qcIcon);
+  return new Promise((resolve) => { const i = new Image(); i.onload = () => { qcIcon = i; resolve(i); }; i.onerror = () => resolve(null); i.src = 'icons/icon-192.png'; });
+}
+function qcMark(ctx, W, H, ink) {
+  const s = 24, m = 44, x = W - m - s, y = H - m - s;
+  ctx.save();
+  ctx.globalAlpha = 0.85;
+  ctx.font = '600 13px Figtree'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle'; ctx.fillStyle = ink;
+  if ('letterSpacing' in ctx) ctx.letterSpacing = '0.5px';
+  ctx.fillText('Libreria', x - 8, y + s / 2 + 1);
+  if (qcIcon) { qcRound(ctx, x, y, s, s, 6); ctx.clip(); ctx.drawImage(qcIcon, x, y, s, s); }
+  ctx.restore();
+}
 function qcDraw(ctx, W, H, q, b, img, style) {
+  qcDrawStyle(ctx, W, H, q, b, img, style);
+  const light = { carta: 1, pop: 1 }[style];
+  qcMark(ctx, W, H, light ? 'rgba(31,23,18,.85)' : (style === 'libro' ? inkOn(bookColor(b)) : '#F1E4CF'));
+}
+function qcDrawStyle(ctx, W, H, q, b, img, style) {
   const story = H > W * 1.5, text = q.text.replace(/^[«"“]+|[»"”]+$/g, '').trim();
   const author = firstAuthor(b.authors) || '', title = b.title || '';
   ctx.textBaseline = 'top'; ctx.textAlign = 'left';
@@ -2086,7 +2107,6 @@ function qcDraw(ctx, W, H, q, b, img, style) {
     let ty = y + ch / 2 - (tl.length * (story ? 26 : 23) + (story ? 22 : 19)) / 2;
     for (const l of tl) { ctx.fillText(l, pad + cw + 18, ty); ty += story ? 26 : 23; }
     ctx.fillStyle = '#C9B79D'; ctx.font = `500 ${story ? 18 : 16}px Figtree`; ctx.fillText(author, pad + cw + 18, ty + 4);
-    ctx.fillStyle = '#E2A44B'; ctx.font = `600 ${story ? 15 : 13}px Figtree`; ctx.textAlign = 'right'; ctx.fillText('Libreria', W - pad, H - pad + 2);
     return;
   }
   if (style === 'libro') {
@@ -2117,11 +2137,8 @@ function qcDraw(ctx, W, H, q, b, img, style) {
     const gap = story ? 34 : 22;
     const f = qcFit(ctx, text, (z) => `400 ${z}px Fraunces`, story ? 44 : 34, 1.3, W - 2 * pad, H - 2 * pad - 200);
     const foot = story ? 60 : 52;
-    let y = (H - (16 + gap + f.h + gap + 22 + gap + foot)) / 2;
-    ctx.textAlign = 'center'; ctx.fillStyle = '#8A6A3E'; ctx.font = `600 ${story ? 14 : 12}px Figtree`;
-    if ('letterSpacing' in ctx) ctx.letterSpacing = '4px';
-    ctx.fillText('CITAZIONE', W / 2, y); if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
-    y += 16 + gap;
+    let y = (H - (f.h + gap + 22 + gap + foot)) / 2;
+    ctx.textAlign = 'center';
     ctx.fillStyle = '#2A2016'; ctx.font = `400 ${f.size}px Fraunces`;
     for (const l of f.lines) { ctx.fillText(l, W / 2, y); y += f.size * 1.3; }
     y += gap;
@@ -2166,7 +2183,6 @@ function qcDraw(ctx, W, H, q, b, img, style) {
     ctx.fillText(tt, m + 6, fy);
     const tw = ctx.measureText(tt).width;
     ctx.fillStyle = '#C9B79D'; ctx.font = `500 ${story ? 19 : 16}px Figtree`; ctx.fillText(' · ' + author, m + 6 + tw, fy);
-    ctx.fillStyle = '#E2A44B'; ctx.font = `600 ${story ? 13 : 11}px Figtree`; ctx.textAlign = 'right'; ctx.fillText('Libreria', W - m - 6, fy + 4);
     return;
   }
   if (style === 'locandina') {
@@ -2206,8 +2222,7 @@ function qcDraw(ctx, W, H, q, b, img, style) {
   // Pop
   const pad = story ? 60 : 48;
   ctx.fillStyle = '#E2A44B'; ctx.fillRect(0, 0, W, H);
-  ctx.fillStyle = '#1F1712'; ctx.font = `800 ${story ? 16 : 13}px Figtree`; if ('letterSpacing' in ctx) ctx.letterSpacing = '3px';
-  ctx.fillText('CITAZIONE', pad, pad + (story ? 18 : 14)); if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+  ctx.fillStyle = '#1F1712';
   const r = story ? 27 : 21;
   ctx.beginPath(); ctx.arc(W - pad - r, pad + r, r, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = '#E2A44B'; ctx.textAlign = 'center'; ctx.font = `600 ${story ? 44 : 34}px Fraunces`; ctx.fillText('“', W - pad - r, pad + r - (story ? 12 : 9));
@@ -2238,15 +2253,19 @@ async function qcRender(scale = 2) {
   if (!q) return null;
   const W = 540, H = qcard.format === 'story' ? 960 : 675;
   try { await Promise.all(['italic 500 40px Fraunces', '400 40px Fraunces', '500 40px Fraunces', '600 40px Figtree', '800 40px Figtree', 'italic 400 20px Fraunces'].map((f) => document.fonts.load(f))); } catch (e) { /* caratteri di riserva */ }
-  const c = document.createElement('canvas');
-  c.width = W * scale; c.height = H * scale;
-  const ctx = c.getContext('2d');
-  ctx.scale(scale, scale);
-  qcDraw(ctx, W, H, q, b, qcard.img, qcard.style);
-  try { c.toDataURL(); } catch (e) {
-    // La copertina viene da un sito che non permette di riusarla: si ridisegna con il segnaposto.
-    qcard.img = null; ctx.setTransform(scale, 0, 0, scale, 0, 0); qcDraw(ctx, W, H, q, b, null, qcard.style);
-  }
+  // Se una copertina (o il simbolo) arriva da un sito che non ne permette il riuso, il disegno non si può salvare:
+  // si rifà su un foglio nuovo senza quella immagine.
+  const draw = (img) => {
+    const c = document.createElement('canvas');
+    c.width = W * scale; c.height = H * scale;
+    const ctx = c.getContext('2d');
+    ctx.scale(scale, scale);
+    qcDraw(ctx, W, H, q, b, img, qcard.style);
+    try { c.toDataURL('image/jpeg', 0.1); return c; } catch (e) { return null; }
+  };
+  let c = draw(qcard.img);
+  if (!c && qcard.img) { qcard.img = null; c = draw(null); }
+  if (!c) { qcIcon = null; c = draw(null); }
   return c;
 }
 async function renderQcard() {
@@ -2257,6 +2276,7 @@ async function renderQcard() {
   $('qcard-img').className = qcard.format;
 }
 async function openQcard(b, quoteId) {
+  await qcLoadIcon();
   qcard = { ...qcard, bookId: b.id, quoteId, img: await qcLoadCover(b) };
   show('qcard');
   renderQcard();

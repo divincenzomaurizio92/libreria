@@ -20,7 +20,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 
 /* Numero di versione: va aumentato a ogni modifica, qui e nei ?v= di index.html,
    così il telefono scarica i file nuovi invece di usare quelli in memoria. */
-const APP_VERSION = 86; // va tenuto uguale al numero in version.json
+const APP_VERSION = 87; // va tenuto uguale al numero in version.json
 
 const STORAGE_KEY = 'libreria.v1';
 const DEFAULT_GENRES = [
@@ -2159,12 +2159,13 @@ function qcDrawStyle(ctx, W, H, q, b, img, style) {
     ctx.shadowColor = 'rgba(0,0,0,.5)'; ctx.shadowBlur = 40; ctx.shadowOffsetY = 14;
     qcRound(ctx, px, py, pw, ph, 6); ctx.fillStyle = '#F2E8D6'; ctx.fill();
     ctx.shadowColor = 'transparent';
-    const inner = pw - 2 * (pad - 6), barH = story ? 14 : 11, barG = story ? 14 : 11;
+    const inner = pw - 2 * (pad - 6), barH = story ? 7 : 6, barG = story ? 21 : 16;
     const f = qcFit(ctx, text, (z) => `500 ${z}px Fraunces`, story ? 38 : 29, 1.45, inner - 8, ph - 2 * pad - 8 * (barH + barG));
     const nb = story ? 6 : 3, na = story ? 5 : 3;
     const total = nb * (barH + barG) + 6 + f.h + 6 + na * (barH + barG);
     let y = py + (ph - total) / 2;
-    const bars = (n, widths) => { for (let i = 0; i < n; i++) { ctx.fillStyle = '#D9CDB6'; qcRound(ctx, px + pad - 6, y, inner * widths[i % widths.length], barH, 3); ctx.fill(); y += barH + barG; } };
+    // Le righe intorno: sottili e chiare, come testo sfocato che si intravede.
+    const bars = (n, widths) => { for (let i = 0; i < n; i++) { ctx.fillStyle = 'rgba(120,98,70,.16)'; qcRound(ctx, px + pad - 6, y, inner * widths[i % widths.length], barH, 3); ctx.fill(); y += barH + barG; } };
     bars(nb, [0.96, 0.92, 0.98, 0.88, 0.95, 0.7]);
     y += 6;
     ctx.font = `500 ${f.size}px Fraunces`;

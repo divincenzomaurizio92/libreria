@@ -20,7 +20,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 
 /* Numero di versione: va aumentato a ogni modifica, qui e nei ?v= di index.html,
    così il telefono scarica i file nuovi invece di usare quelli in memoria. */
-const APP_VERSION = 87; // va tenuto uguale al numero in version.json
+const APP_VERSION = 88; // va tenuto uguale al numero in version.json
 
 const STORAGE_KEY = 'libreria.v1';
 const DEFAULT_GENRES = [
@@ -1492,6 +1492,8 @@ function renderHome() {
       ${state.owners.length ? `<button class="home-me" data-home="me" aria-label="${who ? 'Chi usa il telefono: ' + esc(who) + '. Tocca per cambiare' : 'Scegli chi usa il telefono'}">${who ? esc(who.charAt(0).toUpperCase()) : '?'}</button>` : ''}
     </header>
     <button class="home-search" data-home="search">${svg('<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>')}<span>Cerca titolo, autore, ISBN…</span></button>
+    ${quoteOpenHtml()}
+    ${homeDiscoverHtml()}
     ${cur ? `<section class="home-reading" aria-label="Stai leggendo">
         <button class="home-reading-cover" data-id="${esc(cur.id)}" aria-label="Apri ${esc(cur.title)}">${coverHtml(cur, true)}</button>
         <div class="home-reading-info">
@@ -1507,7 +1509,6 @@ function renderHome() {
         <p class="hint">Quando ne iniziate uno, segnatelo «In corso»: qui comparirà con la data di inizio.</p>
       </div></section>`}
     ${yearRowHtml(who)}
-    ${quoteDayHtml()}
     <div class="home-tiles">
       <button class="home-tile" data-pick>${svg('<path d="M20 14A8 8 0 1 1 10 4a6 6 0 0 0 10 10z"/>')}<b>Cosa leggo stasera?</b><span>Te ne propongo uno</span></button>
       <button class="home-tile" data-home="shelf">${svg('<path d="M5 4v14M9 6v12M13 4v14M17 8v10M3 20h18"/>')}<b>Le mensole</b><span>Tutti i libri a scaffale</span></button>
@@ -1531,6 +1532,7 @@ function yearRowHtml(who) {
 }
 function homeAction(what) {
   if (what === 'year') return $('btn-year').click();
+  if (what === 'discover') return $('nav-discover').click();
   if (what === 'quotes') { viewMode = 'quotes'; quotesQ = ''; renderList(); window.scrollTo(0, 0); return; }
   if (what === 'manual') return openManual();
   if (what === 'settings') return $('btn-settings').click();
@@ -2391,6 +2393,34 @@ function quoteOfDay() {
   if (!all.length) return null;
   const day = Math.floor((Date.now() - new Date().getTimezoneOffset() * 6e4) / 864e5);
   return { pick: all[day % all.length], n: all.length };
+}
+/* v88: la Home si apre con la frase del giorno, grande e senza riquadro, come la prima pagina di un libro. */
+function quoteOpenHtml() {
+  const d = quoteOfDay();
+  if (!d) return '';
+  const { q, b } = d.pick;
+  // Frasi lunghe: carattere più piccolo; oltre 260 lettere si vedono le prime righe e il resto si apre toccando.
+  const qtxt = q.text.replace(/^[«"“]+|[»"”]+$/g, '').trim(), qlen = qtxt.length;
+  return `<section class="home-open" aria-label="Frase del giorno">
+    <p class="home-kicker">Frase del giorno</p>
+    <button class="home-open-q${qlen > 260 ? ' long cut' : qlen > 140 ? ' long' : ''}" data-id="${esc(b.id)}">«${esc(qtxt)}»</button>
+    <div class="home-open-foot">
+      <span class="home-open-src">— <b>${esc(b.title)}</b>${b.authors ? ', ' + esc(firstAuthor(b.authors)) : ''}</span>
+      <button class="link-btn" data-home="quotes">Tutte (${d.n})</button>
+      <button type="button" class="home-open-share" data-qshare="${esc(b.id)}" data-quote="${esc(q.id)}" aria-label="Condividi la frase come cartolina"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg></button>
+    </div>
+  </section>`;
+}
+/* Un assaggio di Scopri: le prime copertine della classifica, con «Vedi tutto». */
+function homeDiscoverHtml() {
+  const d = loadDiscover();
+  const items = d ? (d.bestsellers || []).slice(0, 10) : [];
+  // Una sola mensola che scorre col dito: le copertine si caricano solo quando entrano nello schermo (loading="lazy").
+  return `<section class="home-disc" aria-label="Da scoprire">
+    <div class="home-sec-head"><h2>Da scoprire</h2><button class="link-btn" data-home="discover">Vedi tutto ›</button></div>
+    ${items.length ? `<div class="home-disc-row">${items.map((it, k) => suggCell(it, { rank: it.rank || k + 1 })).join('')}</div><div class="plank home-disc-plank"></div>`
+      : '<p class="hint">Ogni settimana i più venduti e i libri simili ai vostri preferiti: tocca «Vedi tutto».</p>'}
+  </section>`;
 }
 function quoteDayHtml() {
   const d = quoteOfDay();

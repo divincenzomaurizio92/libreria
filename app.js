@@ -20,7 +20,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 
 /* Numero di versione: va aumentato a ogni modifica, qui e nei ?v= di index.html,
    così il telefono scarica i file nuovi invece di usare quelli in memoria. */
-const APP_VERSION = 82; // va tenuto uguale al numero in version.json
+const APP_VERSION = 83; // va tenuto uguale al numero in version.json
 
 const STORAGE_KEY = 'libreria.v1';
 const DEFAULT_GENRES = [
@@ -2026,7 +2026,7 @@ function addQuote(b, text, page, note) {
 /* ---------- Cartolina della citazione (v81) ----------
    Un'immagine da 1080 pixel per le storie (9:16) o i post (4:5) di Instagram, o per WhatsApp.
    Cinque stili; si disegna su un canvas e si condivide con il menù del telefono. */
-const QCARD_STYLES = [['sera', 'Sera'], ['libro', 'Colore del libro'], ['carta', 'Carta e inchiostro'], ['evid', 'Evidenziatore'], ['pop', 'Pop'], ['locandina', 'Locandina']];
+const QCARD_STYLES = [['sera', 'Sera'], ['libro', 'Colore'], ['carta', 'Carta'], ['evid', 'Pagina'], ['pop', 'Pop'], ['locandina', 'Locandina']];
 let qcard = { bookId: '', quoteId: '', style: 'sera', format: 'story', img: null, url: '' };
 function qcWrap(ctx, text, maxW) {
   const words = text.split(/\s+/).filter(Boolean), lines = [];

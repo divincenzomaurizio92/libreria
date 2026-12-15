@@ -1136,3 +1136,6 @@ body[data-page="quotes"] .top { display: none; }
 .qcard-styles { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
 .qcard-bar { display: grid; grid-template-columns: 1fr 2fr; gap: 10px; padding: 12px 16px calc(14px + env(safe-area-inset-bottom)); background: var(--surface); border-top: 1px solid var(--line); }
 .qcard-bar .btn { min-height: 50px; }
+/* v83: sei stili con nomi di una parola, su due righe da tre */
+.qcard-styles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; width: 100%; max-width: 380px; }
+.qcard-styles .chip { justify-content: center; text-align: center; min-height: 44px; }

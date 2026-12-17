@@ -20,7 +20,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 
 /* Numero di versione: va aumentato a ogni modifica, qui e nei ?v= di index.html,
    così il telefono scarica i file nuovi invece di usare quelli in memoria. */
-const APP_VERSION = 88; // va tenuto uguale al numero in version.json
+const APP_VERSION = 89; // va tenuto uguale al numero in version.json
 
 const STORAGE_KEY = 'libreria.v1';
 const DEFAULT_GENRES = [
@@ -1992,7 +1992,52 @@ function renderView(b) {
       ${b.list ? '<button class="btn primary wide" data-act="bought">Comprato: sposta in libreria</button>' : ''}
       ${b.status === 'read' && !b.readAt ? '<button class="btn ghost wide" data-act="readdate">Aggiungi quando l\'hai letto</button>' : ''}
       ${b.list && !(Number(b.price) > 0) ? '<button class="btn ghost wide" data-act="price">Aggiungi il prezzo di copertina</button>' : ''}
+      <button class="btn ghost wide" data-act="post-copy">Copia per il post</button>
+      <div class="post-copy-box" id="post-copy-box" hidden>
+        <p class="hint">Gli appunti non sono disponibili: tieni premuto nel riquadro, scegli «Seleziona tutto» e copia.</p>
+        <textarea id="post-copy-text" rows="8" readonly aria-label="Testo per lo Studio caroselli"></textarea>
+      </div>
     </div>`;
+}
+
+/* «Copia per il post» (v89): i dati del libro in JSON per lo Studio caroselli (post Instagram).
+   Solo lettura dei dati già presenti; niente trama né copertina (sono dell'editore),
+   niente proprietari, prestiti, prezzi, ISBN o codici a barre. */
+function postJson(b) {
+  const r = Number(b.rating) || 0;
+  const done = readsOf(b).filter((x) => x.end).sort((x, y) => String(y.end).localeCompare(String(x.end)))[0];
+  const data = {
+    formato: 'libreria-post',
+    v: 1,
+    titolo: b.title || '',
+    autore: b.authors || '',
+    anno: String(b.year || ''),
+    genere: (b.genres || []).join(', '),
+    tema: b.theme || '',
+    // Sempre su 10, a un decimale e con la virgola, qualunque scala usi chi ha il telefono (3,2 stelle → «6,4»).
+    voto10: r > 0 ? (Math.round(r * 20) / 10).toFixed(1).replace('.', ',') : '',
+    giudizio: b.notes || '',
+    pagine: String(b.pages || ''),
+    editore: b.publisher || '',
+    letto: { da: done ? done.start || '' : '', a: done ? done.end || '' : '', chi: done ? done.who || '' : '' },
+    citazioni: quotesOf(b).map((q) => ({ testo: q.text || '', pagina: String(q.page || ''), chi: q.who || '' })),
+  };
+  return JSON.stringify(data, null, 2);
+}
+async function copyForPost(b) {
+  const text = postJson(b);
+  try {
+    if (!navigator.clipboard || !window.isSecureContext) throw new Error('appunti non disponibili');
+    await navigator.clipboard.writeText(text);
+    $('post-copy-box').hidden = true;
+    toast('Copiato. Incollalo nello Studio caroselli.');
+  } catch (e) {
+    // Senza appunti: il testo in un riquadro, già selezionato, da copiare a mano.
+    $('post-copy-text').value = text;
+    $('post-copy-box').hidden = false;
+    $('post-copy-text').focus();
+    $('post-copy-text').select();
+  }
 }
 
 /* Citazioni (v78): la frase, la pagina, chi l'ha salvata e quando, e un pensiero facoltativo.
@@ -4278,6 +4323,7 @@ function init() {
       return;
     }
     if (btn.dataset.act === 'unclaim') { unclaimBook(b.id); return; }
+    if (btn.dataset.act === 'post-copy') { copyForPost(b); return; }
     if (btn.dataset.act === 'reads-edit') { readsEditing = true; if (!readsOf(b).length) b.reads = [{ id: newId(), who: readerFor(b), start: '', end: b.status === 'read' ? today() : '' }]; renderView(b); return; }
     if (btn.dataset.act === 'reads-done') { readsEditing = false; b.reads = readsOf(b).filter((r) => r.start || r.end); b.updatedAt = Date.now(); saveState(); renderView(b); return; }
     if (btn.dataset.act === 'reads-new') { b.reads = [...readsOf(b), { id: newId(), who: readerFor(b), start: '', end: '' }]; renderView(b); return; }

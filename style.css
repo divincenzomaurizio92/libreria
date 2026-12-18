@@ -1188,3 +1188,17 @@ body[data-page="quotes"] .top { display: none; }
 .post-read legend { padding: 0 6px; font-weight: 600; }
 .post-read .hint { margin: 0 0 4px; font-size: 13px; }
 .post-read label { margin-top: 6px; }
+
+/* ---------- v91: scheda del libro più pulita ---------- */
+.row.with-plus { gap: 8px; align-items: center; }
+.row.with-plus input { flex: 1; min-width: 0; }
+.plus-btn { flex: 0 0 auto; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 12px; border: 1.5px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; padding: 0; }
+.plus-btn svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.plus-btn.on { border-color: var(--accent); color: var(--accent); }
+.plus-btn[hidden] { display: none; }
+.label-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.label-row label { margin: 0; }
+#f-notes-box { margin-top: 10px; }
+#f-notes-box[hidden], #f-genre-addrow[hidden], #f-place-row[hidden], .field[hidden], #f-subtitle-field[hidden] { display: none; }
+.more-chip { border-style: dashed; color: var(--muted); }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }

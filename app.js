@@ -20,7 +20,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 
 /* Numero di versione: va aumentato a ogni modifica, qui e nei ?v= di index.html,
    così il telefono scarica i file nuovi invece di usare quelli in memoria. */
-const APP_VERSION = 90; // va tenuto uguale al numero in version.json
+const APP_VERSION = 91; // va tenuto uguale al numero in version.json
 
 const STORAGE_KEY = 'libreria.v1';
 const DEFAULT_GENRES = [
@@ -2528,6 +2528,16 @@ function openBook(book, opts = {}) {
   $('book-save-next').hidden = !isNew;
   $('book-bought').hidden = isNew || !current.list;
   $('f-list-new').value = '';
+  // (v91) Scheda più pulita: sottotitolo e commento si aprono solo se servono; generi chiusi; nuovo mobile con «+ Nuovo».
+  $('f-subtitle-field').hidden = !book.subtitle;
+  $('f-subtitle-add').hidden = Boolean(book.subtitle);
+  $('f-notes-box').hidden = !book.notes;
+  $('f-notes-toggle').setAttribute('aria-expanded', String(Boolean(book.notes)));
+  $('f-notes-toggle').classList.toggle('on', Boolean(book.notes));
+  current.genresOpen = !(book.genres || []).length;
+  $('f-place-row').hidden = true;
+  // Un libro che è già in libreria non va nei desideri: la scelta «Dove lo metto» non serve.
+  document.querySelector('.field[data-key="list"]').hidden = !isNew && !book.list;
   renderFormLists();
   renderFormCover();
   renderFormGenres();
@@ -2570,9 +2580,8 @@ function renderFormStatus() {
 }
 
 function renderFormPlaces() {
-  $('f-places').innerHTML = state.places.length
-    ? state.places.map((p) => `<button type="button" class="chip${current.place === p ? ' on' : ''}" data-place="${esc(p)}" aria-pressed="${current.place === p}">${esc(p)}</button>`).join('')
-    : '<span class="hint">Aggiungi il primo mobile qui sotto: lo ritroverai in tutte le schede.</span>';
+  $('f-places').innerHTML = state.places.map((p) => `<button type="button" class="chip${current.place === p ? ' on' : ''}" data-place="${esc(p)}" aria-pressed="${current.place === p}">${esc(p)}</button>`).join('')
+    + '<button type="button" class="chip more-chip" data-place-new>+ Nuovo</button>';
 }
 
 function addPlace(name) {
@@ -2657,7 +2666,7 @@ function renderFormLists() {
   $('f-lists').innerHTML = chip('', 'In libreria', ICON_BOOKS)
     + (state.wishlists.length ? '<span class="chips-sep">Desideri</span>' + state.wishlists.map((l) => chip(l, l, ICON_HEART)).join('') : '');
   // In lista desideri il cartaceo è quello che si vorrebbe: restano da indicare Kindle e Audible, se ci sono già.
-  $('f-media-label').innerHTML = current.list ? 'Ce l\'ho già in versione <small>(facoltativo: il cartaceo è il desiderio)</small>' : 'Ce l\'ho in versione <small>(anche più di una)</small>';
+  $('f-media-label').innerHTML = current.list ? 'Versione che avete già <small>(il cartaceo è il desiderio)</small>' : 'Versione';
   $('f-media').innerHTML = Object.keys(MEDIA).filter((k) => !(current.list && k === 'paper')).map((k) => `<button type="button" class="chip${current.media.has(k) ? ' on' : ''}" data-media="${k}" aria-pressed="${current.media.has(k)}">${MEDIA[k]}</button>`).join('');
   $('book').classList.toggle('is-digital', !current.list && !current.media.has('paper'));
   renderFormStatus();
@@ -2674,9 +2683,13 @@ function addWishlist(name) {
 }
 
 function renderFormGenres() {
-  $('f-genres').innerHTML = state.genres
+  // Chiuso: solo i generi scelti e «…» per aprire l'elenco completo.
+  const open = current.genresOpen;
+  const list = open ? state.genres : state.genres.filter((g) => current.selected.has(g));
+  $('f-genres').innerHTML = list
     .map((g) => `<button type="button" class="chip${current.selected.has(g) ? ' on' : ''}" data-genre="${esc(g)}" aria-pressed="${current.selected.has(g)}">${esc(g)}</button>`)
-    .join('');
+    .join('') + `<button type="button" class="chip more-chip" data-genre-more aria-expanded="${open}" aria-label="${open ? 'Chiudi l\'elenco dei generi' : 'Mostra tutti i generi'}">${open ? 'Chiudi' : '…'}</button>`;
+  $('f-genre-addrow').hidden = !open;
 }
 
 function renderStores() {
@@ -4349,10 +4362,19 @@ function init() {
   $('f-places').addEventListener('click', (e) => {
     const chip = e.target.closest('.chip');
     if (!chip) return;
+    if (chip.hasAttribute('data-place-new')) { $('f-place-row').hidden = false; $('f-place-new').focus(); return; }
     current.place = current.place === chip.dataset.place ? '' : chip.dataset.place;
     renderFormPlaces();
   });
-  const addFormPlace = () => { const p = addPlace($('f-place-new').value); if (!p) return; current.place = p; $('f-place-new').value = ''; renderFormPlaces(); };
+  const addFormPlace = () => { const p = addPlace($('f-place-new').value); if (!p) return; current.place = p; $('f-place-new').value = ''; $('f-place-row').hidden = true; renderFormPlaces(); };
+  $('f-subtitle-add').addEventListener('click', () => { $('f-subtitle-field').hidden = false; $('f-subtitle-add').hidden = true; $('f-subtitle').focus(); });
+  $('f-notes-toggle').addEventListener('click', () => {
+    const open = $('f-notes-box').hidden;
+    $('f-notes-box').hidden = !open;
+    $('f-notes-toggle').setAttribute('aria-expanded', String(open));
+    $('f-notes-toggle').classList.toggle('on', open || Boolean($('f-notes').value.trim()));
+    if (open) $('f-notes').focus();
+  });
   $('f-place-add').addEventListener('click', addFormPlace);
   $('f-place-new').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addFormPlace(); } });
   $('place-list').addEventListener('change', (e) => { if (e.target.dataset.placeIndex !== undefined) renamePlace(Number(e.target.dataset.placeIndex), e.target.value); });
@@ -4760,6 +4782,7 @@ function init() {
   $('f-genres').addEventListener('click', (e) => {
     const chip = e.target.closest('.chip');
     if (!chip) return;
+    if (chip.hasAttribute('data-genre-more')) { current.genresOpen = !current.genresOpen; renderFormGenres(); return; }
     const g = chip.dataset.genre;
     if (current.selected.has(g)) current.selected.delete(g); else current.selected.add(g);
     $('f-genre-note').textContent = '';

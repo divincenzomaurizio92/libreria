@@ -8,15 +8,15 @@
 <script>document.documentElement.dataset.theme = 'night';</script>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Libreria">
-<link rel="manifest" href="manifest.webmanifest?v=90">
-<link rel="icon" href="icons/icon.svg?v=90" type="image/svg+xml">
-<link rel="apple-touch-icon" href="icons/icon-180.png?v=90">
+<link rel="manifest" href="manifest.webmanifest?v=91">
+<link rel="icon" href="icons/icon.svg?v=91" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-180.png?v=91">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="mobile-web-app-capable" content="yes">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;1,9..144,400;1,9..144,500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=90">
+<link rel="stylesheet" href="style.css?v=91">
 </head>
 <body>
 
@@ -239,10 +239,10 @@
 
     <div class="field" data-key="title">
       <label for="f-title">Titolo</label>
-      <input id="f-title" type="text">
+      <div class="row with-plus"><input id="f-title" type="text"><button type="button" class="plus-btn" id="f-subtitle-add" aria-label="Aggiungi il sottotitolo" title="Sottotitolo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button></div>
     </div>
-    <div class="field">
-      <label for="f-subtitle">Sottotitolo <small>(facoltativo)</small></label>
+    <div class="field" id="f-subtitle-field" hidden>
+      <label for="f-subtitle">Sottotitolo</label>
       <input id="f-subtitle" type="text">
     </div>
     <div class="field" data-key="authors">
@@ -281,7 +281,7 @@
     <div class="field" data-key="genres">
       <label>Genere <small id="f-genre-note"></small></label>
       <div class="chips" id="f-genres"></div>
-      <div class="row">
+      <div class="row" id="f-genre-addrow">
         <input id="f-genre-new" type="text" placeholder="Nuovo genere" aria-label="Nuovo genere">
         <button type="button" class="btn ghost" id="f-genre-add">Aggiungi</button>
       </div>
@@ -310,12 +310,13 @@
       </div>
     </div>
     <div class="field">
-      <label>Voto</label>
+      <div class="label-row"><label>Voto</label>
+        <button type="button" class="plus-btn" id="f-notes-toggle" aria-label="Scrivi un commento" aria-expanded="false" title="Commento"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/></svg></button></div>
       <div class="stars" id="f-rating"></div>
-    </div>
-    <div class="field">
-      <label for="f-notes">Commento e note</label>
-      <textarea id="f-notes" rows="3"></textarea>
+      <div id="f-notes-box" hidden>
+        <label for="f-notes" class="sr-only">Commento</label>
+        <textarea id="f-notes" rows="3" placeholder="Il tuo commento (per dettare usa il microfono della tastiera)"></textarea>
+      </div>
     </div>
     <fieldset class="field post-read">
       <legend>La mia lettura per il post</legend>
@@ -330,19 +331,19 @@
       <input id="f-parolaVoto" type="text" maxlength="24" autocomplete="off">
     </fieldset>
     <div class="field">
-      <label>Dove sta in casa</label>
+      <label>Il suo posto</label>
       <div class="chips" id="f-places"></div>
-      <div class="row">
+      <div class="row" id="f-place-row" hidden>
         <input id="f-place-new" type="text" placeholder="Nuovo mobile, es. Libreria soggiorno" aria-label="Nuovo mobile o libreria">
         <button type="button" class="btn ghost" id="f-place-add">Aggiungi</button>
       </div>
     </div>
-    <div class="field">
-      <label for="f-shelfRow">Ripiano <small>(facoltativo)</small></label>
+    <div class="field" hidden>
+      <label for="f-shelfRow">Ripiano</label>
       <input id="f-shelfRow" type="text" placeholder="Es. 2, oppure In alto">
     </div>
     <div class="field">
-      <label for="f-theme">Tema <small>(facoltativo: es. Giappone, Montagna)</small></label>
+      <label for="f-theme">Tema</label>
       <input id="f-theme" type="text" list="theme-options" placeholder="Unisce libri di generi diversi">
       <datalist id="theme-options"></datalist>
     </div>
@@ -357,7 +358,7 @@
         <input id="f-seriesNum" type="number" inputmode="numeric" min="0">
       </div>
     </div>
-    <div class="field">
+    <div class="field" hidden>
       <label for="f-format">Formato <small>(facoltativo)</small></label>
       <select id="f-format">
         <option value=""></option>
@@ -590,7 +591,7 @@
 <div class="toast" id="toast" hidden role="status"></div>
 <div class="update-bar" id="update-bar" hidden role="status"><span>C'è una versione nuova dell'app</span><button class="btn primary" id="update-go">Aggiorna</button></div>
 
-<script src="vendor/zxing.min.js?v=90"></script>
+<script src="vendor/zxing.min.js?v=91"></script>
 <!-- ============ CARTOLINA DELLA CITAZIONE ============ -->
 <section class="sheet" id="qcard" hidden aria-label="Cartolina della citazione">
   <div class="sheet-head">
@@ -632,8 +633,8 @@
   </div>
 </section>
 
-<script src="app.js?v=90"></script>
-<script src="vendor/supabase.min.js?v=90"></script>
-<script src="cloud.js?v=90"></script>
+<script src="app.js?v=91"></script>
+<script src="vendor/supabase.min.js?v=91"></script>
+<script src="cloud.js?v=91"></script>
 </body>
 </html>

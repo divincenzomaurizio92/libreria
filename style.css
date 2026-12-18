@@ -1202,3 +1202,15 @@ body[data-page="quotes"] .top { display: none; }
 #f-notes-box[hidden], #f-genre-addrow[hidden], #f-place-row[hidden], .field[hidden], #f-subtitle-field[hidden] { display: none; }
 .more-chip { border-style: dashed; color: var(--muted); }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+/* ---------- v92: sezioni che si aprono ---------- */
+.fold { border: 1.5px solid var(--line); border-radius: 14px; margin: 4px 0 16px; background: var(--surface); }
+.fold > summary { list-style: none; cursor: pointer; min-height: 50px; display: flex; align-items: center; gap: 8px; padding: 0 14px; font-weight: 600; }
+.fold > summary::-webkit-details-marker { display: none; }
+.fold > summary::after { content: '›'; margin-left: auto; font-size: 22px; color: var(--muted); transition: transform .15s; }
+.fold[open] > summary::after { transform: rotate(90deg); }
+.fold > summary small { font-weight: 500; color: var(--muted); }
+.fold.missing > summary small { color: var(--accent); }
+.fold[open] { padding: 0 14px 6px; }
+.fold[open] > summary { padding: 0; }
+#f-owner-row[hidden], #f-post-read[hidden] { display: none; }

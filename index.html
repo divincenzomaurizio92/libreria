@@ -8,15 +8,15 @@
 <script>document.documentElement.dataset.theme = 'night';</script>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Libreria">
-<link rel="manifest" href="manifest.webmanifest?v=91">
-<link rel="icon" href="icons/icon.svg?v=91" type="image/svg+xml">
-<link rel="apple-touch-icon" href="icons/icon-180.png?v=91">
+<link rel="manifest" href="manifest.webmanifest?v=92">
+<link rel="icon" href="icons/icon.svg?v=92" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-180.png?v=92">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="mobile-web-app-capable" content="yes">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;1,9..144,400;1,9..144,500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=91">
+<link rel="stylesheet" href="style.css?v=92">
 </head>
 <body>
 
@@ -246,9 +246,11 @@
       <input id="f-subtitle" type="text">
     </div>
     <div class="field" data-key="authors">
-      <label for="f-authors">Autore <small>(più autori separati da virgola)</small></label>
+      <label for="f-authors">Autore</label>
       <input id="f-authors" type="text">
     </div>
+    <details class="fold" id="f-edition">
+      <summary>Dettagli dell'edizione <small id="f-edition-note"></small></summary>
     <div class="field" data-key="publisher">
       <label for="f-publisher">Casa editrice</label>
       <input id="f-publisher" type="text">
@@ -263,6 +265,7 @@
         <input id="f-year" type="number" inputmode="numeric" min="1400" max="2100">
       </div>
     </div>
+    </details>
 
     <div class="field" data-key="list">
       <label>Dove lo metto</label>
@@ -302,9 +305,9 @@
 
     <h3>La vostra copia</h3>
     <div class="field">
-      <label>Di chi è <small>(anche più persone)</small></label>
+      <label>Di chi è</label>
       <div class="chips" id="f-owners"></div>
-      <div class="row">
+      <div class="row" id="f-owner-row" hidden>
         <input id="f-owner-new" type="text" placeholder="Altra persona" aria-label="Altra persona">
         <button type="button" class="btn ghost" id="f-owner-add">Aggiungi</button>
       </div>
@@ -318,7 +321,7 @@
         <textarea id="f-notes" rows="3" placeholder="Il tuo commento (per dettare usa il microfono della tastiera)"></textarea>
       </div>
     </div>
-    <fieldset class="field post-read">
+    <fieldset class="field post-read" id="f-post-read">
       <legend>La mia lettura per il post</legend>
       <p class="hint">Per dettare a voce tocca il microfono della tastiera.</p>
       <label for="f-parere">Cosa mi è rimasto</label>
@@ -366,6 +369,8 @@
         <option>Copertina flessibile</option>
       </select>
     </div>
+    <details class="fold" id="f-buyloan">
+      <summary>Acquisto e prestito <small id="f-buyloan-note"></small></summary>
     <div class="grid2">
       <div class="field">
         <label for="f-boughtAt">Comprato il</label>
@@ -377,7 +382,6 @@
       </div>
     </div>
 
-    <h3 class="paper-only">Prestito</h3>
     <div class="grid2">
       <div class="field">
         <label for="f-loanTo">Prestato a</label>
@@ -389,6 +393,7 @@
       </div>
     </div>
     <button type="button" class="btn ghost wide" id="f-loan-back">È tornato a casa</button>
+    </details>
 
     <h3>Altro</h3>
     <div class="field">
@@ -591,7 +596,7 @@
 <div class="toast" id="toast" hidden role="status"></div>
 <div class="update-bar" id="update-bar" hidden role="status"><span>C'è una versione nuova dell'app</span><button class="btn primary" id="update-go">Aggiorna</button></div>
 
-<script src="vendor/zxing.min.js?v=91"></script>
+<script src="vendor/zxing.min.js?v=92"></script>
 <!-- ============ CARTOLINA DELLA CITAZIONE ============ -->
 <section class="sheet" id="qcard" hidden aria-label="Cartolina della citazione">
   <div class="sheet-head">
@@ -633,8 +638,8 @@
   </div>
 </section>
 
-<script src="app.js?v=91"></script>
-<script src="vendor/supabase.min.js?v=91"></script>
-<script src="cloud.js?v=91"></script>
+<script src="app.js?v=92"></script>
+<script src="vendor/supabase.min.js?v=92"></script>
+<script src="cloud.js?v=92"></script>
 </body>
 </html>

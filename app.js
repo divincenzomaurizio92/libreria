@@ -20,7 +20,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 
 /* Numero di versione: va aumentato a ogni modifica, qui e nei ?v= di index.html,
    così il telefono scarica i file nuovi invece di usare quelli in memoria. */
-const APP_VERSION = 91; // va tenuto uguale al numero in version.json
+const APP_VERSION = 92; // va tenuto uguale al numero in version.json
 
 const STORAGE_KEY = 'libreria.v1';
 const DEFAULT_GENRES = [
@@ -2536,6 +2536,11 @@ function openBook(book, opts = {}) {
   $('f-notes-toggle').classList.toggle('on', Boolean(book.notes));
   current.genresOpen = !(book.genres || []).length;
   $('f-place-row').hidden = true;
+  $('f-owner-row').hidden = true;
+  // (v92) Acquisto e prestito: aperto solo se c'è già qualcosa (o il libro è in prestito).
+  $('f-buyloan').open = Boolean(book.boughtAt || Number(book.price) > 0 || book.loanTo);
+  $('f-buyloan-note').textContent = book.loanTo ? '· prestato a ' + book.loanTo : '';
+  $('f-edition').open = false;
   // Un libro che è già in libreria non va nei desideri: la scelta «Dove lo metto» non serve.
   document.querySelector('.field[data-key="list"]').hidden = !isNew && !book.list;
   renderFormLists();
@@ -2576,6 +2581,8 @@ function renderFormStatus() {
   // Lo stato di lettura vale per i libri posseduti, non per i desideri.
   $('f-status-field').hidden = Boolean(current.list) && !current.media.size;
   $('f-readAt-field').hidden = current.status !== 'read';
+  // (v92) «La mia lettura per il post» solo per i libri letti.
+  $('f-post-read').hidden = current.status !== 'read';
   if (current.status === 'read' && !$('f-readAt').value && current.book.status === 'reading') $('f-readAt').value = todayIt();
 }
 
@@ -2597,7 +2604,7 @@ function addPlace(name) {
 function renderFormOwners() {
   $('f-owners').innerHTML = state.owners
     .map((o) => `<button type="button" class="chip${current.owners.has(o) ? ' on' : ''}" data-owner="${esc(o)}" aria-pressed="${current.owners.has(o)}">${esc(o)}</button>`)
-    .join('');
+    .join('') + '<button type="button" class="chip more-chip" data-owner-new>+ Nuova</button>';
 }
 
 /* ---------- Voto fluido (v77) ----------
@@ -2703,6 +2710,10 @@ function markMissing() {
   for (const k of ['title', 'authors', 'publisher', 'pages', 'year']) {
     document.querySelector(`.field[data-key="${k}"]`).classList.toggle('missing', !$('f-' + k).value.trim());
   }
+  // (v92) Dettagli dell'edizione chiusi: un avviso solo se manca qualcosa.
+  const miss = [['publisher', 'casa editrice'], ['pages', 'pagine'], ['year', 'anno']].filter(([k]) => !$('f-' + k).value.trim()).map(([, l]) => l);
+  $('f-edition-note').textContent = miss.length ? '· manca: ' + miss.join(', ') : '';
+  $('f-edition').classList.toggle('missing', miss.length > 0);
   document.querySelector('.field[data-key="genres"]').classList.toggle('missing', current.selected.size === 0);
 }
 
@@ -4705,6 +4716,7 @@ function init() {
   $('f-owners').addEventListener('click', (e) => {
     const chip = e.target.closest('.chip');
     if (!chip) return;
+    if (chip.hasAttribute('data-owner-new')) { $('f-owner-row').hidden = false; $('f-owner-new').focus(); return; }
     const o = chip.dataset.owner;
     if (current.owners.has(o)) current.owners.delete(o); else current.owners.add(o);
     renderFormOwners();
@@ -4716,6 +4728,7 @@ function init() {
     if (!existing) { state.owners.push(name); saveState(); }
     current.owners.add(existing || name);
     $('f-owner-new').value = '';
+    $('f-owner-row').hidden = true;
     renderFormOwners();
   };
   $('f-owner-add').addEventListener('click', addFormOwner);

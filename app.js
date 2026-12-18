@@ -20,7 +20,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 
 /* Numero di versione: va aumentato a ogni modifica, qui e nei ?v= di index.html,
    così il telefono scarica i file nuovi invece di usare quelli in memoria. */
-const APP_VERSION = 89; // va tenuto uguale al numero in version.json
+const APP_VERSION = 90; // va tenuto uguale al numero in version.json
 
 const STORAGE_KEY = 'libreria.v1';
 const DEFAULT_GENRES = [
@@ -2000,15 +2000,15 @@ function renderView(b) {
     </div>`;
 }
 
-/* «Copia per il post» (v89): i dati del libro in JSON per lo Studio caroselli (post Instagram).
-   Solo lettura dei dati già presenti; niente trama né copertina (sono dell'editore),
+/* «Copia per il post» (v89, formato v2 dalla v90): i dati del libro in JSON per lo Studio caroselli (post Instagram).
+   Solo lettura dei dati già presenti; niente trama (è dell'editore); la copertina solo se è un indirizzo https;
    niente proprietari, prestiti, prezzi, ISBN o codici a barre. */
 function postJson(b) {
   const r = Number(b.rating) || 0;
   const done = readsOf(b).filter((x) => x.end).sort((x, y) => String(y.end).localeCompare(String(x.end)))[0];
   const data = {
     formato: 'libreria-post',
-    v: 1,
+    v: 2,
     titolo: b.title || '',
     autore: b.authors || '',
     anno: String(b.year || ''),
@@ -2017,8 +2017,15 @@ function postJson(b) {
     // Sempre su 10, a un decimale e con la virgola, qualunque scala usi chi ha il telefono (3,2 stelle → «6,4»).
     voto10: r > 0 ? (Math.round(r * 20) / 10).toFixed(1).replace('.', ',') : '',
     giudizio: b.notes || '',
+    parere: b.parere || '',
+    consiglio: b.consiglio || '',
+    motivoVoto: b.motivoVoto || '',
+    parolaVoto: String(b.parolaVoto || '').slice(0, 24),
     pagine: String(b.pages || ''),
     editore: b.publisher || '',
+    // Solo un indirizzo https; una copertina salvata nell'app (data:) resta fuori.
+    // (le vecchie copertine in http si passano in https, come fa l'app quando le mostra)
+    copertina: /^https?:\/\//i.test(String(b.cover || '')) ? String(b.cover).replace(/^http:/i, 'https:') : '',
     letto: { da: done ? done.start || '' : '', a: done ? done.end || '' : '', chi: done ? done.who || '' : '' },
     citazioni: quotesOf(b).map((q) => ({ testo: q.text || '', pagina: String(q.page || ''), chi: q.who || '' })),
   };
@@ -2485,7 +2492,7 @@ function quoteDayHtml() {
 
 let current = null; // { book, isNew, selected:Set }
 
-const FIELDS = ['title', 'subtitle', 'authors', 'publisher', 'pages', 'year', 'isbn', 'notes', 'plot', 'readAt', 'shelfRow', 'series', 'seriesNum', 'theme', 'format', 'boughtAt', 'price', 'loanTo', 'loanDate'];
+const FIELDS = ['title', 'subtitle', 'authors', 'publisher', 'pages', 'year', 'isbn', 'notes', 'plot', 'readAt', 'shelfRow', 'series', 'seriesNum', 'theme', 'format', 'boughtAt', 'price', 'loanTo', 'loanDate', 'parere', 'consiglio', 'motivoVoto', 'parolaVoto'];
 
 function openBook(book, opts = {}) {
   const isNew = !book.id;

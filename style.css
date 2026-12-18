@@ -1182,3 +1182,9 @@ body[data-page="quotes"] .top { display: none; }
 .post-copy-box[hidden] { display: none; }
 .post-copy-box .hint { margin: 0 0 8px; font-size: 13px; }
 .post-copy-box textarea { width: 100%; font: 13px/1.4 ui-monospace, Menlo, Consolas, monospace; }
+
+/* v90: «La mia lettura per il post» nella scheda */
+.post-read { border: 1.5px solid var(--line); border-radius: 14px; padding: 12px 14px 14px; display: grid; gap: 6px; }
+.post-read legend { padding: 0 6px; font-weight: 600; }
+.post-read .hint { margin: 0 0 4px; font-size: 13px; }
+.post-read label { margin-top: 6px; }

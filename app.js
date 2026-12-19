@@ -20,7 +20,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 
 /* Numero di versione: va aumentato a ogni modifica, qui e nei ?v= di index.html,
    così il telefono scarica i file nuovi invece di usare quelli in memoria. */
-const APP_VERSION = 93; // va tenuto uguale al numero in version.json
+const APP_VERSION = 94; // va tenuto uguale al numero in version.json
 
 const STORAGE_KEY = 'libreria.v1';
 const DEFAULT_GENRES = [
@@ -868,6 +868,13 @@ function renderArrange() {
 const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 const authorsOf = (b) => String(b.authors || '').split(/\s*,\s*/).filter(Boolean);
 const seriesNumOf = (b) => Number(b.seriesNum) || Number((String(b.subtitle || '').match(/\b(?:vol(?:ume)?|n|numero|tomo|libro)\.?\s*(\d+)/i) || [])[1]) || 0;
+/* (v94) Filtri per i post di Elena. */
+const toRate = (b) => isOwned(b) && b.status === 'read' && !Number(b.rating);
+const POSTF = {
+  rate: ['Da valutare', toRate],
+  ready: ['Pronti per il post', (b) => Boolean(b.prontoPost) && !b.pubblicato],
+  done: ['Pubblicati su Instagram', (b) => Boolean(b.pubblicato)],
+};
 const TODO = {
   owner: ['Senza persona', (b) => !ownersOf(b).length],
   genre: ['Senza genere', (b) => !(b.genres || []).length],
@@ -908,6 +915,7 @@ const specialLabel = (f) => (f.startsWith('author:') ? 'Libri di ' + f.slice(7) 
 
 function matchesOne(b, f) {
   if (f === 'loan') return Boolean(b.loanTo);
+  if (f.startsWith('post:')) return POSTF[f.slice(5)] ? POSTF[f.slice(5)][1](b) : false;
   if (f.startsWith('author:')) return authorsOf(b).includes(f.slice(7));
   if (f.startsWith('series:')) return (b.series || '') === f.slice(7);
   if (f.startsWith('todo:')) return TODO[f.slice(5)] ? TODO[f.slice(5)][1](b) : false;
@@ -1617,6 +1625,7 @@ function renderHome() {
       <button class="home-tile" data-pick>${svg('<path d="M20 14A8 8 0 1 1 10 4a6 6 0 0 0 10 10z"/>')}<b>Cosa leggo stasera?</b><span>Te ne propongo uno</span></button>
       <button class="home-tile" data-home="shelf">${svg('<path d="M5 4v14M9 6v12M13 4v14M17 8v10M3 20h18"/>')}<b>Le mensole</b><span>Tutti i libri a scaffale</span></button>
     </div>
+    ${owned.some(toRate) ? `<button class="home-rate" data-rate-queue>${svg('<path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/>')}<span><b>${owned.filter(toRate).length === 1 ? '1 libro letto da valutare' : owned.filter(toRate).length + ' libri letti da valutare'}</b><small>Un voto dopo l'altro</small></span><i>›</i></button>` : ''}
     ${recent.length ? `<section class="home-recent" aria-label="Aggiunti di recente">
       <div class="home-sec-head"><h2>Aggiunti di recente</h2><button class="link-btn" data-home="all">Vedi tutti (${owned.length})</button></div>
       <div class="home-covers">${recent.map((b) => `<button class="home-cover" data-id="${esc(b.id)}" aria-label="${esc(b.title)}">${coverHtml(b, true)}</button>`).join('')}</div>
@@ -1765,6 +1774,7 @@ function renderList() {
     // Le scelte stanno in un pannello a parte, divise per gruppo e con ricerca: reggono anche decine di generi.
     filterGroups = [
       ['Lettura', Object.keys(STATUS).map((k) => ['status:' + k, k === 'read' ? 'Letti' : STATUS[k], count((b) => b.status === k, 'status')])],
+      ['Per i post', Object.keys(POSTF).map((k) => ['post:' + k, POSTF[k][0], count(POSTF[k][1], 'post')])],
       ['Prestiti', loans ? [['loan', 'In prestito', count((b) => Boolean(b.loanTo), 'loan')]] : []],
       ['Di chi è', people.map((o) => ['owner:' + o, o, count((b) => ownersOf(b).includes(o), 'owner')])],
       ['Dove sta', rooms.map((p) => ['place:' + p, p, count((b) => b.shelf === p, 'place')])],
@@ -2125,6 +2135,7 @@ function postJson(b) {
     consiglio: b.consiglio || '',
     motivoVoto: b.motivoVoto || '',
     parolaVoto: String(b.parolaVoto || '').slice(0, 24),
+    personaggi: b.personaggi || '',
     pagine: String(b.pages || ''),
     editore: b.publisher || '',
     // Solo un indirizzo https; una copertina salvata nell'app (data:) resta fuori.
@@ -2596,7 +2607,7 @@ function quoteDayHtml() {
 
 let current = null; // { book, isNew, selected:Set }
 
-const FIELDS = ['title', 'subtitle', 'authors', 'publisher', 'pages', 'year', 'isbn', 'notes', 'plot', 'readAt', 'shelfRow', 'series', 'seriesNum', 'theme', 'format', 'boughtAt', 'price', 'loanTo', 'loanDate', 'parere', 'consiglio', 'motivoVoto', 'parolaVoto'];
+const FIELDS = ['title', 'subtitle', 'authors', 'publisher', 'pages', 'year', 'isbn', 'notes', 'plot', 'readAt', 'shelfRow', 'series', 'seriesNum', 'theme', 'format', 'boughtAt', 'price', 'loanTo', 'loanDate', 'parere', 'consiglio', 'motivoVoto', 'parolaVoto', 'personaggi', 'pubblicatoIl'];
 
 function openBook(book, opts = {}) {
   const isNew = !book.id;
@@ -2607,6 +2618,10 @@ function openBook(book, opts = {}) {
   $('book-heading').textContent = isNew ? 'Nuovo libro' : 'Modifica';
   $('book-close').innerHTML = isNew ? 'Annulla' : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Indietro';
   for (const k of FIELDS) $('f-' + k).value = book[k] || '';
+  $('f-prontoPost').checked = Boolean(book.prontoPost);
+  $('f-pubblicato').checked = Boolean(book.pubblicato);
+  $('f-pubblicatoIl-row').hidden = !book.pubblicato;
+  current.pastRead = false;
   current.owners = new Set(ownersOf(book));
   current.readAt0 = book.readAt || '';
   current.rating = Number(book.rating) || 0;
@@ -2661,7 +2676,7 @@ function openBook(book, opts = {}) {
 function formSig() {
   if (!current) return '';
   return JSON.stringify([FIELDS.map((k) => ($('f-' + k) ? $('f-' + k).value : '')), [...current.selected].sort(), [...(current.owners || [])].sort(),
-    current.place || '', current.status || '', current.rating || 0, [...(current.media || [])].sort(), current.list || '', current.book.cover || '']);
+    current.place || '', current.status || '', current.rating || 0, [...(current.media || [])].sort(), current.list || '', current.book.cover || '', $('f-prontoPost').checked, $('f-pubblicato').checked, Boolean(current.pastRead)]);
 }
 function closeBookForm() {
   if (!$('book').hidden && current && current.sig0 && formSig() !== current.sig0) {
@@ -2691,6 +2706,42 @@ function renderFormCover() {
   if (!b.cover) { b.color = ''; b.colorFor = ''; }
 }
 
+/* (v94) «Da valutare»: i libri letti senza voto, uno dopo l'altro. Si trascina sulle stelle,
+   si lascia e si passa da soli al successivo. */
+let rq = { ids: [], i: 0, v: 0, timer: 0 };
+function openRateQueue() {
+  const when = (b) => (readsOf(b).filter((r) => r.end).map((r) => r.end).sort().pop() || '') + String(b.updatedAt || 0).padStart(15, '0');
+  rq = { ids: state.books.filter(toRate).sort((a, b) => when(b).localeCompare(when(a))).map((b) => b.id), i: 0, v: 0, timer: 0, done: 0 };
+  if (!rq.ids.length) { toast('Tutti i libri letti hanno già un voto.'); return; }
+  renderRateQueue();
+  show('ratequeue');
+}
+function renderRateQueue() {
+  clearTimeout(rq.timer);
+  const b = state.books.find((x) => x.id === rq.ids[rq.i]);
+  if (!b) {
+    $('rq-body').innerHTML = `<div class="rq-end"><b>Fatto!</b><p class="hint">${rq.done === 1 ? 'Hai dato 1 voto.' : 'Hai dato ' + rq.done + ' voti.'}</p></div>`;
+    $('rq-count').textContent = '';
+    $('rq-nav').hidden = true;
+    return;
+  }
+  $('rq-nav').hidden = false;
+  rq.v = Number(b.rating) || 0;
+  $('rq-count').textContent = (rq.i + 1) + ' di ' + rq.ids.length;
+  $('rq-body').innerHTML = `<div class="rq-book"><span class="rq-cover">${coverHtml(b, true)}</span>
+    <b class="rq-title">${esc(b.title || 'Senza titolo')}</b><span class="hint">${esc([firstAuthor(b.authors), b.readAt ? 'letto nel ' + b.readAt : ''].filter(Boolean).join(' · '))}</span></div>
+    <div class="stars" id="rq-stars" role="group" aria-label="Voto"></div>`;
+  paintRate($('rq-stars'), rq.v);
+  $('rq-back').disabled = rq.i === 0;
+}
+function rateQueueSave(v) {
+  const b = state.books.find((x) => x.id === rq.ids[rq.i]);
+  if (!b) return;
+  if (v && !Number(b.rating)) rq.done++;
+  b.rating = v; b.updatedAt = Date.now();
+  saveState();
+}
+
 function renderFormStatus() {
   for (const b of document.querySelectorAll('#f-status [data-status]')) {
     b.classList.toggle('on', b.dataset.status === current.status);
@@ -2701,7 +2752,9 @@ function renderFormStatus() {
   $('f-readAt-field').hidden = current.status !== 'read';
   // (v92) «La mia lettura per il post» solo per i libri letti.
   $('f-post-read').hidden = current.status !== 'read';
-  if (current.status === 'read' && !$('f-readAt').value && current.book.status === 'reading') $('f-readAt').value = todayIt();
+  // (v94) Diventa «Letto» adesso: la data di fine è oggi, già scritta e modificabile.
+  if (current.status === 'read' && !current.pastRead && !$('f-readAt').value && current.book.status !== 'read') $('f-readAt').value = todayIt();
+  $('f-past').hidden = current.status === 'read' || current.book.status === 'read';
 }
 
 function renderFormPlaces() {
@@ -2854,8 +2907,18 @@ function readForm() {
   b.media = Object.keys(MEDIA).filter((k) => current.media.has(k) && !(b.list && k === 'paper'));
   if (!b.list && !b.media.length) b.media = ['paper'];
   if (!b.list && !b.media.includes('paper')) { current.place = ''; b.format = ''; b.loanTo = ''; }
-  setStatus(b, isOwned(b) ? current.status : '');
+  if (current.pastRead && isOwned(b) && current.status === 'read') {
+    // (v94) «Letto in passato»: nessuna data inventata, al massimo l'anno scritto da chi lo segna.
+    const who = readerFor(b);
+    b.reads = readsOf(b).filter((r) => r.end || (who && r.who && r.who !== who));
+    b.status = 'read';
+    b.startedAt = '';
+  } else setStatus(b, isOwned(b) ? current.status : '');
   if (b.status === 'read' && $('f-readAt').value) b.readAt = $('f-readAt').value;
+  b.prontoPost = $('f-prontoPost').checked;
+  b.pubblicato = $('f-pubblicato').checked;
+  if (!b.pubblicato) b.pubblicatoIl = '';
+  else if (!b.pubblicatoIl) b.pubblicatoIl = today();
   b.shelf = current.place || '';
   if (!b.shelf) b.shelfRow = '';
   b.owners = state.owners.filter((o) => current.owners.has(o));
@@ -4171,6 +4234,7 @@ function closeLayer(layer) {
   else if (layer === 'filtered') $('btn-back').click();
   else if (layer === 'home') goHome();
   else if (layer === 'book') closeBookForm();
+  else if (layer === 'ratequeue') { clearTimeout(rq.timer); hide('ratequeue'); renderList(); }
   else hide(layer);
 }
 
@@ -4965,10 +5029,40 @@ async function init() {
   $('f-list-add').addEventListener('click', addFormList);
   $('f-list-new').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addFormList(); } });
   $('book-save-next').addEventListener('click', () => { const s = current.status; if (saveBook(true)) { stickyStatus = s; hide('book'); openScanner(); } });
+  $('ratequeue-close').addEventListener('click', () => { clearTimeout(rq.timer); hide('ratequeue'); renderList(); });
+  $('rq-body').addEventListener('input', (e) => {
+    if (!e.target.classList.contains('rate-range')) return;
+    clearTimeout(rq.timer);
+    rq.v = Math.round(Number(e.target.value) * 10) / 20;
+    paintRate($('rq-stars'), rq.v);
+  });
+  $('rq-body').addEventListener('change', (e) => {
+    if (!e.target.classList.contains('rate-range') || !rq.v) return;
+    if (navigator.vibrate) navigator.vibrate(8);
+    rateQueueSave(rq.v);
+    rq.timer = setTimeout(() => { rq.i++; renderRateQueue(); }, 700);
+  });
+  $('rq-body').addEventListener('click', (e) => { if (e.target.closest('.rate-clear')) { clearTimeout(rq.timer); rq.v = 0; rateQueueSave(0); paintRate($('rq-stars'), 0); } });
+  $('rq-skip').addEventListener('click', () => { rq.i++; renderRateQueue(); });
+  $('rq-back').addEventListener('click', () => { if (rq.i > 0) { rq.i--; renderRateQueue(); } });
+  $('f-pubblicato').addEventListener('change', () => {
+    $('f-pubblicatoIl-row').hidden = !$('f-pubblicato').checked;
+    if ($('f-pubblicato').checked && !$('f-pubblicatoIl').value) $('f-pubblicatoIl').value = today();
+  });
+  $('f-past').addEventListener('click', () => {
+    const y = prompt('In che anno l\'hai letto? Lascia vuoto se non te lo ricordi.', '');
+    if (y === null) return;
+    current.pastRead = true;
+    current.status = 'read';
+    $('f-readAt').value = y.trim();
+    renderFormStatus();
+  });
+  $('list').addEventListener('click', (e) => { if (e.target.closest('[data-rate-queue]')) { e.stopImmediatePropagation(); openRateQueue(); } }, true);
   $('f-status').addEventListener('click', (e) => {
     const btn = e.target.closest('[data-status]');
     if (!btn) return;
     current.status = current.status === btn.dataset.status ? '' : btn.dataset.status;
+    current.pastRead = false;
     renderFormStatus();
   });
   bindStars($('review-stars'), () => reviewStars, (v) => { reviewStars = v; renderReviewStars(); });

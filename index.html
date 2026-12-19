@@ -8,15 +8,15 @@
 <script>document.documentElement.dataset.theme = 'night';</script>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Libreria">
-<link rel="manifest" href="manifest.webmanifest?v=93">
-<link rel="icon" href="icons/icon.svg?v=93" type="image/svg+xml">
-<link rel="apple-touch-icon" href="icons/icon-180.png?v=93">
+<link rel="manifest" href="manifest.webmanifest?v=94">
+<link rel="icon" href="icons/icon.svg?v=94" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-180.png?v=94">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="mobile-web-app-capable" content="yes">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;1,9..144,400;1,9..144,500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=93">
+<link rel="stylesheet" href="style.css?v=94">
 </head>
 <body>
 <div class="save-warning" id="save-warning" role="alert" hidden>⚠ Le ultime modifiche non sono salvate sul telefono. Scarica un backup dalle Impostazioni.</div>
@@ -302,6 +302,7 @@
         <label for="f-readAt">Letto nel <small>(facoltativo)</small></label>
         <input id="f-readAt" type="text" placeholder="Anno o data, es. 2019">
       </div>
+      <button type="button" class="link-btn f-past" id="f-past">L'ho letto in passato…</button>
     </div>
 
     <h3>La vostra copia</h3>
@@ -333,6 +334,12 @@
       <textarea id="f-motivoVoto" rows="2"></textarea>
       <label for="f-parolaVoto">Una parola sul voto <span class="hint">(facoltativa)</span></label>
       <input id="f-parolaVoto" type="text" maxlength="24" autocomplete="off">
+      <label for="f-personaggi">Personaggi</label>
+      <p class="hint">I personaggi principali, scritti come nel libro</p>
+      <input id="f-personaggi" type="text" autocomplete="off" placeholder="es. Asami, Il signor Oosugi, Aiko">
+      <label class="check-row"><input type="checkbox" id="f-prontoPost"> Pronto per il post</label>
+      <label class="check-row"><input type="checkbox" id="f-pubblicato"> Pubblicato su Instagram</label>
+      <div id="f-pubblicatoIl-row" hidden><label for="f-pubblicatoIl">Pubblicato il</label><input id="f-pubblicatoIl" type="date"></div>
     </fieldset>
     <div class="field">
       <label>Il suo posto</label>
@@ -552,6 +559,15 @@
   </div>
 </div>
 
+<section class="sheet" id="ratequeue" hidden role="dialog" aria-labelledby="ratequeue-title">
+  <header class="sheet-head"><button class="btn ghost" id="ratequeue-close">Chiudi</button><h2 id="ratequeue-title">Da valutare</h2><span class="hint" id="rq-count"></span></header>
+  <div class="sheet-body rq">
+    <div id="rq-body"></div>
+    <div class="row" id="rq-nav"><button class="btn ghost" id="rq-back">‹ Indietro</button><button class="btn ghost" id="rq-skip" style="flex:1">Salta</button></div>
+    <p class="hint rq-help">Trascina sulle stelle e lascia: il voto si salva e passi al libro dopo.</p>
+  </div>
+</section>
+
 <div class="select-bar" id="select-bar" hidden>
   <button class="btn ghost" id="select-cancel">Annulla</button>
   <span id="select-count">0 selezionati</span>
@@ -598,7 +614,7 @@
 <div class="toast" id="toast" hidden role="status"></div>
 <div class="update-bar" id="update-bar" hidden role="status"><span>C'è una versione nuova dell'app</span><button class="btn primary" id="update-go">Aggiorna</button></div>
 
-<script src="vendor/zxing.min.js?v=93"></script>
+<script src="vendor/zxing.min.js?v=94"></script>
 <!-- ============ CARTOLINA DELLA CITAZIONE ============ -->
 <section class="sheet" id="qcard" hidden aria-label="Cartolina della citazione">
   <div class="sheet-head">
@@ -640,8 +656,8 @@
   </div>
 </section>
 
-<script src="app.js?v=93"></script>
-<script src="vendor/supabase.min.js?v=93"></script>
-<script src="cloud.js?v=93"></script>
+<script src="app.js?v=94"></script>
+<script src="vendor/supabase.min.js?v=94"></script>
+<script src="cloud.js?v=94"></script>
 </body>
 </html>

@@ -20,7 +20,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 
 /* Numero di versione: va aumentato a ogni modifica, qui e nei ?v= di index.html,
    così il telefono scarica i file nuovi invece di usare quelli in memoria. */
-const APP_VERSION = 92; // va tenuto uguale al numero in version.json
+const APP_VERSION = 93; // va tenuto uguale al numero in version.json
 
 const STORAGE_KEY = 'libreria.v1';
 const DEFAULT_GENRES = [
@@ -39,11 +39,93 @@ const DEFAULT_OWNERS = ['Elena', 'Maurizio', 'Tommaso'];
 /* places = mobili e librerie di casa. Ogni libro ha "shelf" (il mobile) e "shelfRow" (il ripiano, facoltativo). */
 let state = { books: [], genres: [...DEFAULT_GENRES], wishlists: [...DEFAULT_WISHLISTS], owners: [...DEFAULT_OWNERS], places: [] };
 
-function loadState() {
+/* ================= ARCHIVIO (v93) =================
+   I dati stanno in IndexedDB, molto più capiente dello spazio usato prima (localStorage, ~5 MB su iPhone):
+   le copertine fotografate occupano posto. Alla prima apertura i dati vecchi si copiano qui; la copia vecchia
+   resta intatta per 30 giorni come riserva, poi si cancella. Se un salvataggio non riesce compare un avviso
+   fisso finché il salvataggio successivo non va a buon fine: niente «Salvato» falsi. */
+const IDB_NAME = 'libreria', IDB_STORE = 'kv';
+let idb = null, persistOk = true, persistBusy = null, persistAgain = false;
+let stateReadyResolve;
+const stateReady = new Promise((r) => { stateReadyResolve = r; });
+function idbOpen() {
+  return new Promise((resolve) => {
+    try {
+      const req = indexedDB.open(IDB_NAME, 1);
+      req.onupgradeneeded = () => req.result.createObjectStore(IDB_STORE);
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+      req.onblocked = () => resolve(null);
+    } catch (e) { resolve(null); }
+  });
+}
+function idbGet(key) {
+  return new Promise((resolve) => {
+    try { const r = idb.transaction(IDB_STORE).objectStore(IDB_STORE).get(key); r.onsuccess = () => resolve(r.result); r.onerror = () => resolve(undefined); } catch (e) { resolve(undefined); }
+  });
+}
+function idbPut(key, value) {
+  return new Promise((resolve) => {
+    try {
+      const tx = idb.transaction(IDB_STORE, 'readwrite');
+      tx.objectStore(IDB_STORE).put(value, key);
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => resolve(false);
+      tx.onabort = () => resolve(false);
+    } catch (e) { resolve(false); }
+  });
+}
+function setPersistWarning(bad) {
+  persistOk = !bad;
+  const el = $('save-warning');
+  if (el) el.hidden = !bad;
+}
+/* Scrive lo stato com'è adesso. Le scritture si mettono in fila: l'ultima vince sempre. */
+function persistState() {
+  if (persistBusy) { persistAgain = true; return persistBusy; }
+  persistBusy = (async () => {
+    let ok;
+    do {
+      persistAgain = false;
+      const json = JSON.stringify(state);
+      if (idb) ok = await idbPut('state', json);
+      else { try { localStorage.setItem(STORAGE_KEY, json); ok = true; } catch (e) { ok = false; } }
+    } while (persistAgain && ok);
+    persistBusy = null;
+    if (!ok) { setPersistWarning(true); toast('Non riesco a salvare sul telefono: le ultime modifiche non sono salvate. Scarica un backup dalle impostazioni.'); }
+    else if (!persistOk) { setPersistWarning(false); toast('Salvataggio tornato a posto.'); }
+    return ok;
+  })();
+  return persistBusy;
+}
+async function loadStateAsync() {
+  idb = await idbOpen();
+  let raw = idb ? await idbGet('state') : null;
+  if (!raw) {
+    // Prima apertura con l'archivio nuovo: si parte dai dati di sempre e si copiano in IndexedDB.
+    try { raw = localStorage.getItem(STORAGE_KEY); } catch (e) { raw = null; }
+    if (raw && idb) {
+      const ok = await idbPut('state', raw);
+      const back = ok ? await idbGet('state') : null;
+      if (back === raw) { try { localStorage.setItem('libreria.idbSince', String(Date.now())); } catch (e) { /* niente */ } }
+      else idb = null; // la copia non è riuscita: si resta sul vecchio archivio
+    }
+  } else {
+    // La copia vecchia si tiene 30 giorni come riserva, poi si libera lo spazio.
+    const since = Number(localStorage.getItem('libreria.idbSince') || 0);
+    if (since && Date.now() - since > 30 * 864e5) { try { localStorage.removeItem(STORAGE_KEY); localStorage.removeItem('libreria.idbSince'); } catch (e) { /* niente */ } }
+  }
+  loadState(raw);
+  stateReadyResolve();
+}
+
+function loadState(rawIn) {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = rawIn !== undefined ? rawIn : localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const data = JSON.parse(raw);
+      // (v93) Gli obiettivi di lettura si rileggono anche senza internet.
+      if (data.goals && typeof data.goals === 'object') state.goals = data.goals;
       state.books = Array.isArray(data.books) ? data.books : [];
       state.genres = Array.isArray(data.genres) && data.genres.length ? data.genres : [...DEFAULT_GENRES];
       state.wishlists = Array.isArray(data.wishlists) ? data.wishlists : [...DEFAULT_WISHLISTS];
@@ -58,7 +140,7 @@ function loadState() {
           const clean = cleanPublisher(b.publisher);
           if (b.publisher && clean !== b.publisher) { b.publisher = clean; changed = true; }
         }
-        if (changed) localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        if (changed) persistState();
         localStorage.setItem('libreria.pubClean', '1');
       }
     }
@@ -67,15 +149,17 @@ function loadState() {
   }
 }
 
+/* Salva e poi sincronizza. Restituisce se l'ultimo salvataggio era riuscito; chi deve essere sicuro
+   (recensione, ripristino) aspetta saveStateAsync(). */
 function saveState() {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    if (typeof scheduleSync === 'function') scheduleSync(); // e poco dopo parte verso la libreria online
-    return true;
-  } catch (e) {
-    toast('Memoria del telefono piena: scarica un backup dalle impostazioni.');
-    return false;
-  }
+  persistState();
+  if (typeof scheduleSync === 'function') scheduleSync(); // e poco dopo parte verso la libreria online
+  return persistOk;
+}
+function saveStateAsync() {
+  const p = persistState();
+  if (typeof scheduleSync === 'function') scheduleSync();
+  return p;
 }
 
 /* Chiave di Google Books: sta solo su questo telefono, mai nel codice pubblico né nel backup. */
@@ -150,6 +234,17 @@ function setStatus(b, status, opts = {}) {
   }
 }
 const readsOf = (b) => (Array.isArray(b.reads) ? b.reads : []);
+/* (v93) «Ho finito» dalla Home: chiude la lettura di questa persona. Se qualcun altro lo sta ancora leggendo,
+   il libro resta «In corso». */
+function finishReading(b, who) {
+  b.reads = readsOf(b);
+  const open = b.reads.filter((r) => !r.end && (r.who === who || !r.who)).pop();
+  if (open) { open.end = today(); if (!open.who) open.who = who; }
+  else b.reads.push({ id: newId(), who, start: b.startedAt || '', end: today() });
+  if (b.reads.some((r) => !r.end)) { b.status = 'reading'; return; }
+  b.status = 'read';
+  b.readAt = b.readAt || todayIt();
+}
 const fmtDay = (d) => (d ? new Date(d + 'T12:00:00').toLocaleDateString('it-IT', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
 const daysBetween = (a, z) => (a && z ? Math.max(1, Math.round((new Date(z) - new Date(a)) / 864e5) + 1) : 0);
 
@@ -948,7 +1043,7 @@ async function maybeRefreshDiscover(force) {
   if (!force && Date.now() - tried < 6 * 3600e3) return;
   localStorage.setItem('libreria.discover.tried', String(Date.now()));
   discoverBusy = true;
-  if (viewMode === 'wish') renderList();
+  if (['wish', 'home', 'discover'].includes(viewMode)) renderList();
   const owned = state.books;
   const loved = owned.filter((b) => Number(b.rating) >= 4).sort((a, b) => b.rating - a.rating || (b.updatedAt || 0) - (a.updatedAt || 0)).slice(0, 30);
   const count = (arr) => { const c = {}; arr.forEach((x) => { if (x) c[x] = (c[x] || 0) + 1; }); return Object.entries(c).sort((a, b) => b[1] - a[1]).map((x) => x[0]); };
@@ -959,7 +1054,7 @@ async function maybeRefreshDiscover(force) {
     temi: count(owned.map((b) => b.theme)).slice(0, 10),
     avete: owned.map((b) => b.title).filter(Boolean),
   });
-  if (!r || !r.ok) { discoverBusy = false; if (viewMode === 'wish') renderList(); return; }
+  if (!r || !r.ok) { discoverBusy = false; if (['wish', 'home', 'discover'].includes(viewMode)) renderList(); return; }
   // Le copertine già trovate le volte prima si tengono (stesso titolo): non spariscono a ogni aggiornamento.
   const known = {};
   for (const it of [...((d && d.bestsellers) || []), ...((d && d.amazon) || []), ...((d && d.similar) || [])]) if (it.cover) known[normTitle(it.title)] = it;
@@ -986,7 +1081,7 @@ async function maybeRefreshDiscover(force) {
   out.updatedAt = Date.now();
   discoverBusy = false;
   save();
-  if (viewMode === 'wish') renderList();
+  if (['wish', 'home', 'discover'].includes(viewMode)) renderList();
   if (typeof scheduleSync === 'function') scheduleSync(500);
 }
 const normTitle = (t) => String(t || '').toLowerCase().replace(/[^a-z0-9à-ù]+/g, ' ').trim();
@@ -1359,6 +1454,9 @@ function openPick(again) {
    Un libro conta per le persone di «Di chi è»; senza persone conta solo in «Tutti». */
 let yearWho = null, yearSel = new Date().getFullYear();
 // Con lo storico: la lettura finita di quella persona (la più recente). Senza storico: «Letto nel» e «Di chi è».
+const doneAll = (b, who) => readsOf(b).filter((r) => r.end && (!who || r.who === who || (!r.who && ownersOf(b).includes(who))));
+const yearsOf = (b, who) => { const ys = doneAll(b, who).map((r) => Number(r.end.slice(0, 4))).filter(Boolean); return ys.length ? [...new Set(ys)] : (readYear(b, who) ? [readYear(b, who)] : []); };
+const doneInYear = (b, who, y) => doneAll(b, who).filter((r) => Number(r.end.slice(0, 4)) === y).pop() || null;
 const doneBy = (b, who) => readsOf(b).filter((r) => r.end && (!who || r.who === who || (!r.who && ownersOf(b).includes(who)))).pop() || null;
 const isReadBy = (b, who) => (readsOf(b).some((r) => r.end) ? Boolean(doneBy(b, who)) : b.status === 'read' && (!who || ownersOf(b).includes(who)));
 const readYear = (b, who) => { const e = doneBy(b, who); if (e) return Number(e.end.slice(0, 4)); const m = String(b.readAt || '').match(/(?:^|\D)((?:19|20)\d{2})(?:\D|$)/); return m ? Number(m[1]) : 0; };
@@ -1377,12 +1475,13 @@ function renderYear() {
   const now = new Date(), thisYear = now.getFullYear();
   const W = yearWho;
   const mine = state.books.filter((b) => !b.list && isReadBy(b, W));
-  const years = [...new Set([thisYear, ...mine.map((b) => readYear(b, W)).filter(Boolean)])].sort((a, b) => b - a);
+  // (v93) Contano tutte le letture: un libro riletto compare in ogni anno in cui è stato finito.
+  const years = [...new Set([thisYear, ...mine.flatMap((b) => yearsOf(b, W))])].sort((a, b) => b - a);
   if (!years.includes(yearSel)) yearSel = thisYear;
-  const read = mine.filter((b) => readYear(b, W) === yearSel).sort((a, b) => (readMonth(b, W) - readMonth(a, W)) || (b.updatedAt || 0) - (a.updatedAt || 0));
-  const undated = mine.filter((b) => !readYear(b, W)).length;
+  const read = mine.filter((b) => yearsOf(b, W).includes(yearSel)).sort((a, b) => (readMonth(b, W) - readMonth(a, W)) || (b.updatedAt || 0) - (a.updatedAt || 0));
+  const undated = mine.filter((b) => !yearsOf(b, W).length).length;
   // Storico dell'anno: le letture con le date (inizio–fine), le più recenti in cima.
-  const history = read.map((b) => ({ b, e: doneBy(b, W) })).filter((x) => x.e).sort((a, z) => z.e.end.localeCompare(a.e.end));
+  const history = read.map((b) => ({ b, e: doneInYear(b, W, yearSel) })).filter((x) => x.e).sort((a, z) => z.e.end.localeCompare(a.e.end));
   const timed = history.filter((x) => x.e.start);
   const avgDays = timed.length ? Math.round(timed.reduce((t, x) => t + daysBetween(x.e.start, x.e.end), 0) / timed.length) : 0;
   const reading = state.books.filter((b) => !b.list && readsOf(b).some((r) => !r.end && r.start && (!W || r.who === W)));
@@ -1479,6 +1578,10 @@ function renderHome() {
   const reading = readingNow();
   const cur = reading[0];
   const open = cur && readsOf(cur).filter((r) => !r.end).pop();
+  // (v93) Chi lo sta leggendo: «Ho finito» chiude solo la propria lettura; se è di un altro si dice di chi è.
+  const openWho = cur ? [...new Set(readsOf(cur).filter((r) => !r.end && r.who).map((r) => r.who))] : [];
+  const mineOpen = who && openWho.includes(who);
+  const othersOnly = openWho.length && !mineOpen;
   const started = (open && open.start) || (cur && cur.startedAt) || '';
   const recent = [...owned].sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0)).slice(0, 10);
   const svg = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
@@ -1500,7 +1603,8 @@ function renderHome() {
           <p class="home-kicker">${who && reading.length && (readsOf(cur).some((r) => !r.end && r.who === who) || ownersOf(cur).includes(who)) ? 'Stai leggendo' : 'In lettura'}</p>
           <button class="home-reading-title" data-id="${esc(cur.id)}">${esc(cur.title)}</button>
           <p class="hint">${esc(cur.authors || '')}${started ? (cur.authors ? ' · ' : '') + sinceText(started) : ''}</p>
-          <button class="btn primary" data-home-done="${esc(cur.id)}">Finito! Segna come letto</button>
+          ${othersOnly ? `<p class="hint home-other">Lo sta leggendo ${esc(openWho.join(' e '))}</p><button class="btn ghost" data-id="${esc(cur.id)}">Apri</button>`
+            : `<button class="btn primary" data-home-done="${esc(cur.id)}">${mineOpen ? 'Ho finito!' : 'Finito! Segna come letto'}</button>`}
         </div>
       </section>`
     : `<section class="home-reading empty-reading"><div class="home-reading-info">
@@ -2504,6 +2608,7 @@ function openBook(book, opts = {}) {
   $('book-close').innerHTML = isNew ? 'Annulla' : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Indietro';
   for (const k of FIELDS) $('f-' + k).value = book[k] || '';
   current.owners = new Set(ownersOf(book));
+  current.readAt0 = book.readAt || '';
   current.rating = Number(book.rating) || 0;
   $('f-owner-new').value = '';
   $('f-loan-back').hidden = isNew || !book.loanTo;
@@ -2550,6 +2655,19 @@ function openBook(book, opts = {}) {
   markMissing();
   show('book');
   $('book-form').scrollTop = 0;
+  current.sig0 = formSig();
+}
+/* (v93) Firma di quello che c'è nella scheda: se cambia, chiudendo si chiede se salvare. */
+function formSig() {
+  if (!current) return '';
+  return JSON.stringify([FIELDS.map((k) => ($('f-' + k) ? $('f-' + k).value : '')), [...current.selected].sort(), [...(current.owners || [])].sort(),
+    current.place || '', current.status || '', current.rating || 0, [...(current.media || [])].sort(), current.list || '', current.book.cover || '']);
+}
+function closeBookForm() {
+  if (!$('book').hidden && current && current.sig0 && formSig() !== current.sig0) {
+    if (confirm('Hai modifiche non salvate.\n\nOK = salva le modifiche\nAnnulla = esci senza salvare')) { if (!saveBook()) return; }
+  }
+  hide('book');
 }
 
 function renderFormCover() {
@@ -2720,6 +2838,16 @@ function markMissing() {
 function readForm() {
   const b = current.book;
   for (const k of FIELDS) b[k] = $('f-' + k).value.trim();
+  // (v93) «Finito nel» corretto a mano: si sposta anche la data nello storico, così «Il mio anno» la segue.
+  if (b.readAt && b.readAt !== current.readAt0) {
+    const v = b.readAt;
+    let iso = '', m;
+    if ((m = v.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/))) iso = m[3] + '-' + m[2].padStart(2, '0') + '-' + m[1].padStart(2, '0');
+    else if ((m = v.match(/^(\d{4})-(\d{2})-(\d{2})$/))) iso = v;
+    const y = (v.match(/(?:^|\D)((?:19|20)\d{2})(?:\D|$)/) || [])[1];
+    const d = doneBy(b, readerFor(b)) || readsOf(b).filter((r) => r.end).pop();
+    if (d && (iso || y)) d.end = iso || (y + (d.end ? d.end.slice(4) : '-12-31'));
+  }
   b.isbn = toIsbn13(b.isbn) || cleanIsbn(b.isbn);
   b.genres = state.genres.filter((g) => current.selected.has(g));
   b.list = current.list || '';
@@ -2761,10 +2889,14 @@ function saveReview() {
     b.notes = $('review-text').value.trim();
     if (b.status === 'read') b.readAt = $('review-when').value.trim(); // serve all'anno in libri e all'obiettivo
     b.updatedAt = Date.now();
-    saveState();
     renderList();
     if (!$('view').hidden && viewId === b.id) renderView(b);
-    toast(reviewStars || b.notes ? 'Recensione salvata' : 'Salvato');
+    // (v93) «Salvata» solo se il telefono l'ha davvero salvata; altrimenti la finestra resta aperta con il testo.
+    saveStateAsync().then((ok) => {
+      if (ok) { toast(reviewStars || b.notes ? 'Recensione salvata' : 'Salvato'); hide('review'); }
+      else toast('Recensione NON salvata: il testo è ancora qui. Copialo o riprova.');
+    });
+    return;
   }
   hide('review');
 }
@@ -3689,7 +3821,8 @@ function download(filename, text, type) {
   setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 }
 
-const today = () => new Date().toISOString().slice(0, 10);
+// (v93) Il giorno di qui (ora italiana), non quello di Londra: a mezzanotte e mezza è già oggi.
+const today = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
 
 function downloadBackup() {
   download('libreria-backup-' + today() + '.json', JSON.stringify({ app: 'libreria', version: 1, exportedAt: new Date().toISOString(), ...state }, null, 1), 'application/json');
@@ -3702,31 +3835,56 @@ function exportCsv() {
   download('libreria-' + today() + '.csv', '﻿' + rows.join('\r\n'), 'text/csv;charset=utf-8');
 }
 
-/* Il ripristino AGGIUNGE i libri mancanti: non cancella mai quelli già presenti. */
+/* Ripristino (v93): prima un riepilogo, poi si applica. Non cancella mai niente.
+   - libro nuovo → si aggiunge, anche senza titolo (schede della raffica con codice da edicola);
+   - stesso libro (stesso identificativo) → si completano solo i campi vuoti (note, citazioni, letture, posto…);
+   - stesso ISBN ma libro diverso → possibile seconda copia: si chiede prima di aggiungerla;
+   - obiettivi di lettura: per ognuno vince il più recente. */
+const isEmptyVal = (v) => v === undefined || v === null || v === '' || v === 0 || (Array.isArray(v) && !v.length);
 async function restoreBackup(file) {
-  try {
-    const data = JSON.parse(await file.text());
-    if (!Array.isArray(data.books)) throw new Error('formato');
-    let added = 0;
-    for (const b of data.books) {
-      if (!b || !b.title) continue;
-      if (state.books.some((x) => x.id === b.id || (b.isbn && x.isbn === b.isbn))) continue;
-      state.books.push({ ...b, id: b.id || newId() });
-      added++;
-    }
-    for (const g of data.genres || []) if (typeof g === 'string' && !state.genres.includes(g)) state.genres.push(g);
-    for (const l of data.wishlists || []) if (typeof l === 'string' && !state.wishlists.includes(l)) state.wishlists.push(l);
-    for (const b of state.books) if (b.list && !state.wishlists.includes(b.list)) state.wishlists.push(b.list);
-    for (const p of data.places || []) if (typeof p === 'string' && !state.places.includes(p)) state.places.push(p);
-    for (const b of state.books) if (b.shelf && !state.places.includes(b.shelf)) state.places.push(b.shelf);
-    for (const o of data.owners || []) if (typeof o === 'string' && !state.owners.includes(o)) state.owners.push(o);
-    saveState();
-    renderList();
-    renderSettings();
-    toast(added ? 'Libri ripristinati: ' + added : 'Nessun libro nuovo nel backup.');
-  } catch (e) {
-    toast('Questo file non è un backup della libreria.');
+  let data;
+  try { data = JSON.parse(await file.text()); if (!Array.isArray(data.books)) throw new Error('formato'); }
+  catch (e) { toast('Questo file non è un backup della libreria.'); return; }
+  const incoming = data.books.filter((b) => b && typeof b === 'object' && (b.title || b.isbn || b.barcode || b.cover));
+  const byId = new Map(state.books.map((b) => [b.id, b]));
+  const add = [], fill = [], twins = [];
+  let same = 0;
+  for (const b of incoming) {
+    const local = b.id ? byId.get(b.id) : null;
+    if (local) {
+      const keys = Object.keys(b).filter((k) => !['id', 'updatedAt', 'addedAt'].includes(k) && isEmptyVal(local[k]) && !isEmptyVal(b[k]));
+      if (keys.length) fill.push([local, b, keys]); else same++;
+    } else if (b.isbn && state.books.some((x) => x.isbn === b.isbn)) twins.push(b);
+    else add.push(b);
   }
+  const goals = data.goals && typeof data.goals === 'object' ? data.goals : {};
+  const goalNew = Object.entries(goals).filter(([k, g]) => g && (!state.goals || !state.goals[k] || (g.at || 0) > (state.goals[k].at || 0)));
+  const lines = ['Nel backup ci sono ' + incoming.length + ' libri.', '',
+    '• Nuovi da aggiungere: ' + add.length,
+    '• Già presenti e uguali: ' + same,
+    '• Già presenti con dati da completare: ' + fill.length + ' (si riempiono solo i campi vuoti)',
+    '• Stesso ISBN di un libro che avete: ' + twins.length + ' (possibili seconde copie, te lo chiedo dopo)',
+    '• Obiettivi di lettura da recuperare: ' + goalNew.length, '', 'Non verrà cancellato niente. Procedo?'];
+  if (!add.length && !fill.length && !twins.length && !goalNew.length) { toast('Il backup non contiene niente di nuovo.'); return; }
+  if (!confirm(lines.join('\n'))) return;
+  const addTwins = twins.length && confirm(twins.length === 1
+    ? '«' + (twins[0].title || twins[0].isbn) + '» ha lo stesso ISBN di un libro che avete già. Lo aggiungo come seconda copia?'
+    : twins.length + ' libri hanno lo stesso ISBN di libri che avete già (per esempio «' + (twins[0].title || twins[0].isbn) + '»). Li aggiungo come seconde copie?');
+  for (const b of [...add, ...(addTwins ? twins : [])]) state.books.push({ ...b, id: b.id && !byId.has(b.id) ? b.id : newId(), updatedAt: Date.now() });
+  for (const [local, b, keys] of fill) { for (const k of keys) local[k] = b[k]; local.updatedAt = Date.now(); }
+  if (goalNew.length) state.goals = { ...(state.goals || {}), ...Object.fromEntries(goalNew) };
+  for (const g of data.genres || []) if (typeof g === 'string' && !state.genres.includes(g)) state.genres.push(g);
+  for (const l of data.wishlists || []) if (typeof l === 'string' && !state.wishlists.includes(l)) state.wishlists.push(l);
+  for (const x of state.books) if (x.list && !state.wishlists.includes(x.list)) state.wishlists.push(x.list);
+  for (const pl of data.places || []) if (typeof pl === 'string' && !state.places.includes(pl)) state.places.push(pl);
+  for (const x of state.books) if (x.shelf && !state.places.includes(x.shelf)) state.places.push(x.shelf);
+  for (const o of data.owners || []) if (typeof o === 'string' && !state.owners.includes(o)) state.owners.push(o);
+  const ok = await saveStateAsync();
+  renderList();
+  renderSettings();
+  const n = add.length + (addTwins ? twins.length : 0);
+  toast(ok ? 'Ripristino fatto: ' + n + ' libri aggiunti, ' + fill.length + ' completati' + (goalNew.length ? ', obiettivi recuperati' : '') + '.'
+    : 'Ripristino NON salvato sul telefono: scarica prima un backup e libera spazio.');
 }
 
 /* Icona sulla schermata Home. Chrome su Android offre l'installazione diretta; su iPhone si passa da Condividi. */
@@ -3758,13 +3916,48 @@ function renderTodo() {
   $('btn-settings').classList.toggle('has-dot', rows.some(([k]) => k === 'genre' || k === 'dup' || k === 'series'));
 }
 
+/* (v93) Quando lo stesso libro è stato cambiato su due telefoni vince la modifica più recente;
+   l'altra versione si conserva qui (le ultime 20) e si può rimettere dalle Impostazioni. */
+function keepDiscarded(local, remote) {
+  state.discarded = [{ at: Date.now(), book: JSON.parse(JSON.stringify(local)) }, ...(state.discarded || [])].slice(0, 20);
+  toast('«' + (local.title || 'Un libro') + '» era stato cambiato anche sull\'altro telefono: ho tenuto la modifica più recente. L\'altra è nelle Impostazioni, «Versioni scartate».');
+}
+function renderDiscarded() {
+  const box = $('discarded-box');
+  if (!box) return;
+  const list = state.discarded || [];
+  box.innerHTML = list.length ? `<h3>Versioni scartate</h3>
+    <p class="hint">Modifiche fatte su questo telefono mentre lo stesso libro veniva cambiato anche sull'altro. Ha vinto la più recente; se serviva questa, rimettila.</p>
+    ${list.map((d, i) => `<div class="discard-row"><span><b>${esc(d.book.title || 'Senza titolo')}</b><small>${new Date(d.at).toLocaleString('it-IT', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</small></span>
+      <button class="btn ghost" data-discard-use="${i}">Rimetti</button><button class="link-btn" data-discard-del="${i}">Togli</button></div>`).join('')}` : '';
+}
+
 function renderSettings() {
+  renderDiscarded();
+  if (!$('discarded-box').dataset.bound) {
+    $('discarded-box').dataset.bound = '1';
+    $('discarded-box').addEventListener('click', (e) => {
+      const use = e.target.closest('[data-discard-use]'), del = e.target.closest('[data-discard-del]');
+      if (!use && !del) return;
+      const i = Number((use || del).dataset[use ? 'discardUse' : 'discardDel']);
+      const d = (state.discarded || [])[i];
+      if (!d) return;
+      if (use) {
+        const k = state.books.findIndex((x) => x.id === d.book.id);
+        const back = { ...d.book, updatedAt: Date.now() };
+        if (k >= 0) state.books[k] = back; else state.books.push(back);
+        toast('Rimessa la versione di questo telefono di «' + (d.book.title || 'libro') + '».');
+      }
+      state.discarded.splice(i, 1);
+      saveState(); renderDiscarded(); renderList();
+    });
+  }
   renderInstall();
   renderTodo();
   if (typeof renderCloud === 'function') renderCloud();
   const n = state.books.length;
   $('settings-info').textContent = (n === 1 ? '1 libro salvato' : n + ' libri salvati')
-    + ' su questo telefono. Per ora i dati restano solo qui: scarica un backup ogni tanto.';
+    + ' su questo telefono. Scarica un backup ogni tanto: è la copia di sicurezza più completa.';
   $('app-version').textContent = 'Versione ' + APP_VERSION;
   $('gkey').value = googleKey();
   $('place-list').innerHTML = state.places.map((p, i) => {
@@ -3823,8 +4016,13 @@ function renameOwner(i, name) {
   const clash = state.owners.findIndex((o, j) => j !== i && o.toLowerCase() === name.toLowerCase());
   const target = clash >= 0 ? state.owners[clash] : name;
   for (const b of state.books) {
-    if (ownersOf(b).includes(old)) { b.owners = [...new Set(ownersOf(b).map((o) => (o === old ? target : o)))]; delete b.owner; }
+    if (ownersOf(b).includes(old)) { b.owners = [...new Set(ownersOf(b).map((o) => (o === old ? target : o)))]; delete b.owner; b.updatedAt = Date.now(); }
+    // (v93) Anche letture e citazioni passano al nome nuovo.
+    for (const r of readsOf(b)) if (r.who === old) { r.who = target; b.updatedAt = Date.now(); }
+    for (const q of (Array.isArray(b.quotes) ? b.quotes : [])) if (q.who === old) { q.who = target; b.updatedAt = Date.now(); }
   }
+  // …e i suoi obiettivi di lettura.
+  if (state.goals) for (const k of Object.keys(state.goals)) if (k.startsWith(old + '|')) { const nk = target + k.slice(old.length); if (!state.goals[nk]) state.goals[nk] = { ...state.goals[k], at: Date.now() }; delete state.goals[k]; }
   if (clash >= 0) state.owners.splice(i, 1); else state.owners[i] = name;
   if (pref('libreria.me', '') === old) setPref('libreria.me', target);
   filterGenre = filterParts().map((p) => (p === 'owner:' + old ? 'owner:' + target : p)).join('|');
@@ -3972,6 +4170,7 @@ function closeLayer(layer) {
   else if (layer === 'scanner') closeScanner();
   else if (layer === 'filtered') $('btn-back').click();
   else if (layer === 'home') goHome();
+  else if (layer === 'book') closeBookForm();
   else hide(layer);
 }
 
@@ -4019,8 +4218,8 @@ function toast(text, actionLabel, action, cover) {
 
 /* ================= 10. AVVIO ================= */
 
-function init() {
-  loadState();
+async function init() {
+  await loadStateAsync();
   renderList();
 
   // Elenco
@@ -4147,7 +4346,7 @@ function init() {
       const b = state.books.find((x) => x.id === d.dataset.homeDone);
       if (!b) return;
       const prev = { status: b.status, readAt: b.readAt, startedAt: b.startedAt, reads: JSON.parse(JSON.stringify(readsOf(b))) };
-      setStatus(b, 'read'); b.updatedAt = Date.now(); saveState(); renderList();
+      finishReading(b, readerFor(b)); b.updatedAt = Date.now(); saveState(); renderList();
       toast('«' + b.title + '» segnato come letto, con la data di oggi.', 'Annulla', () => { Object.assign(b, prev); b.updatedAt = Date.now(); saveState(); renderList(); });
     }
   }, true);
@@ -4703,7 +4902,7 @@ function init() {
     markMissing();
     if (e.target.id === 'f-isbn' || e.target.id === 'f-title' || e.target.id === 'f-authors') renderStores();
   });
-  $('book-close').addEventListener('click', () => hide('book'));
+  $('book-close').addEventListener('click', closeBookForm);
   $('book-save').addEventListener('click', () => {
     if (saveBook()) hide('book');
   });

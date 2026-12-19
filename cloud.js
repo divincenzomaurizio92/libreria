@@ -100,6 +100,7 @@ function scheduleSync(delay = 2500) {
 }
 
 async function syncNow() {
+  if (typeof stateReady !== 'undefined') await stateReady; // (v93) mai sincronizzare prima di aver letto i dati del telefono
   if (!cloudReady()) return;
   if (!navigator.onLine) return setCloudStatus('offline', 'Senza connessione: le modifiche partono appena torna la rete.');
   if (syncing) { syncAgain = true; return; }
@@ -154,6 +155,9 @@ async function pullBooks() {
       } else if (bookSig(local) === bookSig(remote)) {
         // già uguale
       } else if (untouched || (remote.updatedAt || remote.addedAt || 0) > (local.updatedAt || local.addedAt || 0)) {
+        // (v93) Modificato anche qui e non ancora inviato: vince la versione più recente, ma quella di questo
+        // telefono non si butta: va tra le «Versioni scartate» (Impostazioni), da dove si può rimettere.
+        if (!untouched && typeof keepDiscarded === 'function') keepDiscarded(local, remote);
         state.books[i] = remote; changed = true;
       } else {
         continue; // la versione di questo telefono è più recente: partirà con l'invio
@@ -164,7 +168,7 @@ async function pullBooks() {
     from += 500;
   }
   cloud.lastPull = maxAt;
-  if (changed) localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  if (changed) persistState();
   return changed;
 }
 
@@ -221,7 +225,7 @@ async function syncSettings() {
   const mergedSig = JSON.stringify(merged);
   if (mergedSig !== JSON.stringify(local)) {
     for (const k of SETTINGS_KEYS) state[k] = merged[k];
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    persistState();
     if (!$('settings').hidden) renderSettings();
   }
   // Chiave di Google Books: viaggia con la libreria (la leggono solo i membri), così ogni telefono la riceve da solo.
@@ -244,7 +248,7 @@ async function syncSettings() {
   const goalsChanged = goalsSig !== sortedSig(lGoals);
   if (goalsChanged) {
     state.goals = goals;
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    persistState();
     if (!$('year').hidden) renderYear();
   }
   // «Da scoprire»: le proposte della settimana valgono per tutti i telefoni; vince la più recente.

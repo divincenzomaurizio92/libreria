@@ -20,7 +20,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 
 /* Numero di versione: va aumentato a ogni modifica, qui e nei ?v= di index.html,
    così il telefono scarica i file nuovi invece di usare quelli in memoria. */
-const APP_VERSION = 94; // va tenuto uguale al numero in version.json
+const APP_VERSION = 95; // va tenuto uguale al numero in version.json
 
 const STORAGE_KEY = 'libreria.v1';
 const DEFAULT_GENRES = [
@@ -2474,6 +2474,109 @@ function qcSaveBlob(blob) {
   setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 }
 
+/* ---------- Condividi un libro (v95) ----------
+   Dalla scheda di qualunque libro, posseduto o nei desideri: un'immagine con copertina e dati
+   e, insieme, la scheda in testo. Le note personali, i prestiti e i prezzi pagati restano fuori. */
+function bookShareKicker(b) {
+  if (b.list) return 'Nella mia lista dei desideri';
+  return { read: 'L\'ho letto', reading: 'Lo sto leggendo', toread: 'Da leggere' }[b.status] || 'Nella mia libreria';
+}
+function bookShareMeta(b) {
+  return [b.publisher, b.year, b.pages ? b.pages + ' pagine' : ''].filter(Boolean).join(' · ');
+}
+function bookShareText(b) {
+  const r = Number(b.rating) || 0;
+  const plot = String(b.plot || '').replace(/\s+/g, ' ').trim();
+  return [
+    '📖 «' + (b.title || 'Senza titolo') + '»' + (b.subtitle ? ' – ' + b.subtitle : ''),
+    b.authors ? 'di ' + b.authors : '',
+    bookShareMeta(b),
+    (b.genres || []).length ? 'Genere: ' + b.genres.join(', ') : '',
+    b.series ? 'Serie: ' + b.series + (b.seriesNum ? ' n. ' + b.seriesNum : '') : '',
+    !b.list && r ? 'Il mio voto: ' + fmtRating(r) + ' ' + ofScale() : '',
+    b.isbn ? 'ISBN ' + b.isbn : '',
+    plot ? '\nTrama: ' + (plot.length > 400 ? plot.slice(0, 400).replace(/\s+\S*$/, '') + '…' : plot) : '',
+  ].filter(Boolean).join('\n');
+}
+function bookCardDraw(ctx, W, H, b, img) {
+  const col = bookColor(b);
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, col); g.addColorStop(0.55, '#2A1F18'); g.addColorStop(1, '#1F1712');
+  ctx.fillStyle = '#1F1712'; ctx.fillRect(0, 0, W, H);
+  ctx.globalAlpha = 0.55; ctx.fillStyle = g; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1;
+  ctx.textBaseline = 'top'; ctx.textAlign = 'center';
+  const r = Number(b.rating) || 0, meta = bookShareMeta(b);
+  const t = qcFit(ctx, b.title || 'Senza titolo', (z) => `600 ${z}px Fraunces`, 30, 1.12, W - 90, 72, 18);
+  const ch = 360, ratio = img && img.naturalWidth ? img.naturalWidth / img.naturalHeight : 0.66;
+  const cw = Math.min(300, ch * ratio);
+  // Tutto il blocco (scritta, copertina, dati) al centro del foglio, un po' più in alto del centro esatto.
+  const blockH = 30 + ch + 30 + Math.min(2, t.lines.length) * t.size * 1.12 + 8 + (b.authors ? 24 : 0) + (meta ? 24 : 0) + (!b.list && r ? 34 : 0);
+  const top = Math.max(36, (H - 40 - blockH) / 2);
+  ctx.fillStyle = '#E2A44B'; ctx.font = '700 13px Figtree';
+  if ('letterSpacing' in ctx) ctx.letterSpacing = '2.5px';
+  ctx.fillText(bookShareKicker(b).toUpperCase(), W / 2, top);
+  if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+  ctx.textAlign = 'left';
+  qcCover(ctx, b, img, (W - cw) / 2, top + 30, cw, ch, 24);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+  let y = top + 30 + ch + 30;
+  ctx.fillStyle = '#FFF6EA'; ctx.font = `600 ${t.size}px Fraunces`;
+  for (const l of t.lines.slice(0, 2)) { ctx.fillText(l, W / 2, y); y += t.size * 1.12; }
+  y += 8;
+  if (b.authors) {
+    ctx.fillStyle = '#E8D9C2'; ctx.font = '700 14px Figtree';
+    if ('letterSpacing' in ctx) ctx.letterSpacing = '1.5px';
+    ctx.fillText(firstAuthor(b.authors).toUpperCase(), W / 2, y); y += 24;
+    if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+  }
+  if (meta) { ctx.fillStyle = '#B9A68C'; ctx.font = '500 14px Figtree'; ctx.fillText(meta, W / 2, y); y += 24; }
+  if (!b.list && r) {
+    y += 6;
+    ctx.font = '22px Figtree'; ctx.textAlign = 'left';
+    const stars = '★★★★★', sw = ctx.measureText(stars).width, num = fmtRating(r);
+    ctx.font = '700 18px Figtree'; const nw = ctx.measureText(num).width;
+    const x0 = (W - sw - 10 - nw) / 2;
+    ctx.font = '22px Figtree'; ctx.fillStyle = 'rgba(255,246,234,.22)'; ctx.fillText(stars, x0, y);
+    ctx.save(); ctx.beginPath(); ctx.rect(x0, y - 4, sw * Math.min(1, r / 5), 32); ctx.clip();
+    ctx.fillStyle = '#E2A44B'; ctx.fillText(stars, x0, y); ctx.restore();
+    ctx.fillStyle = '#FFF6EA'; ctx.font = '700 18px Figtree'; ctx.fillText(num, x0 + sw + 10, y + 2);
+    ctx.textAlign = 'center';
+  }
+  qcMark(ctx, W, H, '#F1E4CF');
+}
+async function bookCardBlob(b) {
+  await qcLoadIcon();
+  try { await Promise.all(['600 30px Fraunces', '700 14px Figtree', '500 14px Figtree', 'italic 600 20px Fraunces'].map((f) => document.fonts.load(f))); } catch (e) { /* caratteri di riserva */ }
+  const img = await qcLoadCover(b);
+  const W = 540, H = 675, scale = 2;
+  const draw = (im) => {
+    const c = document.createElement('canvas');
+    c.width = W * scale; c.height = H * scale;
+    const ctx = c.getContext('2d'); ctx.scale(scale, scale);
+    bookCardDraw(ctx, W, H, b, im);
+    try { c.toDataURL('image/jpeg', 0.1); return c; } catch (e) { return null; }
+  };
+  let c = draw(img);
+  if (!c) { qcIcon = null; c = draw(img); }
+  if (!c && img) c = draw(null);
+  return c ? new Promise((resolve) => c.toBlob(resolve, 'image/jpeg', 0.92)) : null;
+}
+async function shareBook(b) {
+  const text = bookShareText(b);
+  const name = (norm(b.title || 'libro').replace(/\s+/g, '-').slice(0, 40) || 'libro') + '.jpg';
+  let blob = null;
+  try { blob = await bookCardBlob(b); } catch (e) { blob = null; }
+  const file = blob ? new File([blob], name, { type: 'image/jpeg' }) : null;
+  try {
+    if (file && navigator.canShare && navigator.canShare({ files: [file], text })) { await navigator.share({ files: [file], text, title: b.title || '' }); return; }
+    if (navigator.share) { await navigator.share({ text, title: b.title || '' }); return; }
+  } catch (e) { if (e && e.name === 'AbortError') return; }
+  // Senza il menù di condivisione: si copia la scheda e si salva l'immagine.
+  try { await navigator.clipboard.writeText(text); } catch (e) { /* niente appunti */ }
+  if (blob) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
+  toast('Il telefono non permette la condivisione diretta: ho copiato la scheda' + (blob ? ' e salvato l\'immagine.' : '.'));
+}
+
 /* ---------- Foto della pagina: righe da toccare ---------- */
 let qp = { bookId: '', lines: [], sel: new Set(), busy: false, err: '' };
 function shrinkPhoto(file) {
@@ -4523,6 +4626,12 @@ async function init() {
   $('view').addEventListener('touchcancel', endDrag, { passive: true });
   $('view-close').addEventListener('click', () => hide('view'));
   $('view-edit').addEventListener('click', () => { const b = state.books.find((x) => x.id === viewId); if (b) openBook(b); });
+  $('view-share').addEventListener('click', async () => {
+    const b = state.books.find((x) => x.id === viewId);
+    if (!b || $('view-share').disabled) return;
+    $('view-share').disabled = true;
+    try { await shareBook(b); } finally { $('view-share').disabled = false; }
+  });
   $('view-body').addEventListener('change', (e) => {
     const f = e.target.dataset && e.target.dataset.f;
     if (!f) return;

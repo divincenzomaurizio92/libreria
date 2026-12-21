@@ -20,7 +20,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 
 /* Numero di versione: va aumentato a ogni modifica, qui e nei ?v= di index.html,
    così il telefono scarica i file nuovi invece di usare quelli in memoria. */
-const APP_VERSION = 95; // va tenuto uguale al numero in version.json
+const APP_VERSION = 96; // va tenuto uguale al numero in version.json
 
 const STORAGE_KEY = 'libreria.v1';
 const DEFAULT_GENRES = [
@@ -2407,15 +2407,32 @@ function qcDrawStyle(ctx, W, H, q, b, img, style) {
   ctx.font = `700 ${story ? 22 : 18}px Figtree`; ctx.fillText(author, pad, by + 18);
   ctx.font = `italic 500 ${story ? 20 : 17}px Fraunces`; ctx.fillText(title, pad, by + (story ? 48 : 42));
 }
-function qcLoadCover(b) {
+/* (v96) La copertina nell'immagine da condividere. Molti siti (Google Libri, per esempio) la mostrano
+   nell'app ma non permettono di ridisegnarla in un'immagine nuova: in quel caso si chiede la stessa
+   copertina a wsrv.nl, un servizio pubblico e gratuito che la ripassa con il permesso giusto.
+   Gli si manda solo l'indirizzo della copertina, nient'altro. */
+function qcLoadImg(src, cors) {
   return new Promise((resolve) => {
-    if (!b.cover) return resolve(null);
     const img = new Image();
-    if (!/^data:/.test(b.cover)) img.crossOrigin = 'anonymous';
-    img.onload = () => resolve(img);
-    img.onerror = () => resolve(null);
-    img.src = /^data:/.test(b.cover) ? b.cover : httpsUrl(b.cover);
+    if (cors) img.crossOrigin = 'anonymous';
+    const t = setTimeout(() => resolve(null), 8000);
+    img.onload = () => { clearTimeout(t); resolve(img.naturalWidth ? img : null); };
+    img.onerror = () => { clearTimeout(t); resolve(null); };
+    img.src = src;
   });
+}
+function qcClean(img) {
+  // Vero solo se l'immagine si può davvero ridisegnare e salvare.
+  try { const c = document.createElement('canvas'); c.width = c.height = 2; const x = c.getContext('2d'); x.drawImage(img, 0, 0, 2, 2); c.toDataURL(); return true; } catch (e) { return false; }
+}
+async function qcLoadCover(b) {
+  if (!b.cover) return null;
+  if (/^data:/.test(b.cover)) return qcLoadImg(b.cover, false);
+  const url = httpsUrl(b.cover);
+  let img = await qcLoadImg(url, true);
+  if (img && qcClean(img)) return img;
+  img = await qcLoadImg('https://wsrv.nl/?url=' + encodeURIComponent(url.replace(/^https?:\/\//, '')) + '&w=800&output=jpg', true);
+  return img && qcClean(img) ? img : null;
 }
 async function qcRender(scale = 2) {
   const b = state.books.find((x) => x.id === qcard.bookId);

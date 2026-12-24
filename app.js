@@ -20,7 +20,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 
 /* Numero di versione: va aumentato a ogni modifica, qui e nei ?v= di index.html,
    così il telefono scarica i file nuovi invece di usare quelli in memoria. */
-const APP_VERSION = 97; // va tenuto uguale al numero in version.json
+const APP_VERSION = 98; // va tenuto uguale al numero in version.json
 
 const STORAGE_KEY = 'libreria.v1';
 const DEFAULT_GENRES = [
@@ -185,6 +185,13 @@ const isOwned = (b) => !b.biblioteca && (!b.list || mediaOf(b).length > 0); // l
 /* (v97) Biblioteca: libri presi in prestito. Non sono vostri, ma si leggono, si votano e servono per i post. */
 const isLib = (b) => Boolean(b.biblioteca);
 const canRead = (b) => isOwned(b) || isLib(b);
+// (v98) Campi di un libro appena preso in prestito, e frase per quando lo si ritrova scansionandolo di nuovo.
+const libNew = () => ({ biblioteca: true, media: [], presoIl: today(), scadenza: addDays(today(), LIB_DAYS), restituitoIl: '' });
+const dupText = (b, when = '') => (isLib(b)
+  ? (b.restituitoIl ? 'L\'avevate già preso in biblioteca (restituito il ' + shortDate(b.restituitoIl) + '). Se l\'avete ripreso, apri la scheda e tocca «Ripreso in prestito»: voto, letture e citazioni restano.' : 'È già tra i libri della biblioteca che avete a casa.')
+  : b.list ? 'Questo libro è già nella lista desideri «' + b.list + '».' : 'Questo libro è già in libreria' + when + '.');
+// Un libro della biblioteca già inserito si apre in lettura (lì ci sono «Ripreso in prestito» e «Restituito»); gli altri come sempre.
+const openDup = (b, when) => { if (isLib(b)) { openView(b); toast(dupText(b).replace('apri la scheda e tocca', 'tocca')); } else openBook(b, { banner: dupText(b, when) }); };
 const LIB_DAYS = 30;
 const addDays = (iso, n) => { const d = new Date((iso || today()) + 'T12:00:00'); d.setDate(d.getDate() + n); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
 const daysTo = (iso) => Math.round((new Date(iso + 'T12:00:00') - new Date(today() + 'T12:00:00')) / 864e5);
@@ -818,7 +825,7 @@ function renderFilterSheet() {
   }).join('');
   $('filter-body').innerHTML = html || '<p class="hint">Nessuna voce con questo nome.</p>';
   $('filter-clear').hidden = !filterGenre;
-  const n = state.books.filter((b) => isOwned(b) && matchesFilter(b)).length;
+  const n = state.books.filter((b) => inPool(b) && matchesFilter(b)).length;
   $('filter-done').textContent = filterGenre ? (n === 1 ? 'Vedi 1 libro' : 'Vedi ' + n + ' libri') : 'Vedi tutti i libri';
 }
 
@@ -827,7 +834,7 @@ function renderFilterSheet() {
    i "da leggere" a portata di mano; serie numerate e guide di viaggio sempre unite;
    per tutto il resto vince il genere e, dentro il genere, le collane stanno vicine. */
 function arrangeGroups() {
-  const rest = new Set(state.books.filter(hasPaper));
+  const rest = new Set(state.books.filter((b) => hasPaper(b) && !isLib(b)));
   const groups = [];
   const text = (v) => String(v || '');
   const cmp = (...keys) => (a, b) => { for (const k of keys) { const r = text(a[k]).localeCompare(text(b[k]), 'it', { numeric: true, sensitivity: 'base' }); if (r) return r; } return 0; };
@@ -863,7 +870,7 @@ function arrangeGroups() {
 
 function renderArrange() {
   const groups = arrangeGroups();
-  const paper = state.books.filter(hasPaper);
+  const paper = state.books.filter((b) => hasPaper(b) && !isLib(b));
   const metres = paper.reduce((sum, b) => sum + spineMm(b), 0) / 1000;
   const guessed = paper.filter((b) => !(Number(b.pages) > 0)).length;
   $('arrange-metres').textContent = paper.length
@@ -889,6 +896,9 @@ const POSTF = {
   ready: ['Pronti per il post', (b) => Boolean(b.prontoPost) && !b.pubblicato],
   done: ['Pubblicati su Instagram', (b) => Boolean(b.pubblicato)],
 };
+// Con un filtro «Per i post» acceso si vedono anche i libri della biblioteca: per i post valgono come gli altri.
+const postFilterOn = () => filterParts().some((p) => p.startsWith('post:'));
+const inPool = (b) => (postFilterOn() ? canRead(b) : isOwned(b));
 const TODO = {
   owner: ['Senza persona', (b) => !ownersOf(b).length],
   genre: ['Senza genere', (b) => !(b.genres || []).length],
@@ -1710,7 +1720,7 @@ function renderList() {
   let owned = state.books.filter(isOwned);
   const wished = state.books.filter((b) => b.list);
   const libBooks = state.books.filter(isLib);
-  const base = wish ? wished : lib ? libBooks : owned;
+  const base = wish ? wished : lib ? libBooks : postFilterOn() ? state.books.filter(inPool) : owned;
   let books = base.filter((b) => {
     if (wish && filterList && b.list !== filterList) return false;
     if (!wish && !audio && !matchesFilter(b)) return false;
@@ -1785,7 +1795,7 @@ function renderList() {
     const people = state.owners.filter((o) => owned.some((b) => ownersOf(b).includes(o)));
     // Ogni numero tiene conto dei filtri già scelti negli altri gruppi: con «Elena» acceso, i generi contano solo i suoi libri.
     const parts = filterParts();
-    const count = (test, kind) => owned.filter((b) => parts.every((p) => filterKind(p) === kind || matchesOne(b, p)) && test(b)).length;
+    const count = (test, kind) => (kind === 'post' || postFilterOn() ? state.books.filter(canRead) : owned).filter((b) => parts.every((p) => filterKind(p) === kind || matchesOne(b, p)) && test(b)).length;
     const rooms = state.places.filter((p) => owned.some((b) => b.shelf === p));
     // Le scelte stanno in un pannello a parte, divise per gruppo e con ricerca: reggono anche decine di generi.
     filterGroups = [
@@ -3083,8 +3093,8 @@ function readForm() {
     b.restituitoIl = $('f-restituitoIl').value || '';
   } else if (b.biblioteca) { b.biblioteca = false; }
   b.media = Object.keys(MEDIA).filter((k) => current.media.has(k) && !(b.list && k === 'paper'));
-  if (!b.list && !b.media.length) b.media = ['paper'];
-  if (!b.list && !b.media.includes('paper')) { current.place = ''; b.format = ''; b.loanTo = ''; }
+  if (!b.list && !b.biblioteca && !b.media.length) b.media = ['paper'];
+  if (!b.list && !b.biblioteca && !b.media.includes('paper')) { current.place = ''; b.format = ''; b.loanTo = ''; }
   if (current.pastRead && canRead(b) && current.status === 'read') {
     // (v94) «Letto in passato»: nessuna data inventata, al massimo l'anno scritto da chi lo segna.
     const who = readerFor(b);
@@ -3104,6 +3114,8 @@ function readForm() {
   b.rating = current.rating || 0;
   if (b.loanTo && !b.loanDate) b.loanDate = today();
   if (!b.loanTo) b.loanDate = '';
+  // (v98) Un libro della biblioteca non ha versione, proprietario, mobile, acquisto né prestito.
+  if (b.biblioteca) Object.assign(b, { media: [], owners: [], shelf: '', shelfRow: '', loanTo: '', loanDate: '', price: '', boughtAt: '' });
   return b;
 }
 
@@ -3312,7 +3324,7 @@ async function coverFromScanner(canvas) {
   if (navigator.vibrate) navigator.vibrate(40);
   flashFrame('hit');
   if (scan.mode === 'batch') {
-    batch.items.push({ isbn: '', state: 'wait', id: '', photo: canvas });
+    batch.items.push({ isbn: '', state: 'wait', id: '', photo: canvas, lib: viewMode === 'lib' });
     setScanStatus('Copertina presa. Avanti il prossimo');
     renderBatchBar();
     runBatch();
@@ -3327,13 +3339,14 @@ async function coverFromScanner(canvas) {
     if (scan.mode === 'check') {
       scan.coverDraft = { ...d, cover };
       if (same && same.isbn) return showCheckResult(same.isbn);
+      if (same && isLib(same)) { showCheckResult('', '__none__', same); return; }
       if (same) { showCheckResult('', '__none__'); scan.found = same; $('scan-answer').textContent = same.list ? 'È tra i desideri' : 'Sì, ce l\'avete già'; $('scan-detail').textContent = '«' + same.title + '»' + (same.list ? ' è nella lista ' + same.list + '.' : ' è in libreria' + (same.shelf ? ': ' + same.shelf : '') + '.'); $('scan-open').hidden = false; $('scan-wish').hidden = true; return; }
       showCheckResult(d.isbn || '', d.isbn ? '' : '__none__');
       $('scan-detail').textContent = '«' + d.title + '»' + (d.authors ? ' di ' + firstAuthor(d.authors) : '') + ' non è tra i vostri libri.';
       return;
     }
     stopCamera(); hide('scanner');
-    if (same) return openBook(same, { banner: same.list ? 'Questo libro è già nella lista desideri «' + same.list + '».' : 'Questo libro è già in libreria.' });
+    if (same) return openDup(same);
     await enrichFromCatalogs(d);
     const s2 = suggestGenres(d._subjects, d.authors, d.plot);
     delete d._subjects;
@@ -3373,9 +3386,7 @@ async function handleIsbn(isbn) {
   const dup = state.books.find((b) => b.isbn === isbn);
   if (dup) {
     const when = dup.addedAt ? ' il ' + new Date(dup.addedAt).toLocaleDateString('it-IT') : '';
-    openBook(dup, { banner: dup.list
-      ? 'Questo libro è già nella lista desideri «' + dup.list + '».'
-      : 'Questo libro è già in libreria (aggiunto' + when + ').' });
+    openDup(dup, when ? ' (aggiunto' + when + ')' : '');
     return;
   }
   const { data, failed, googleDown } = await lookupIsbn(isbn);
@@ -3460,6 +3471,7 @@ async function readFrame(source, w, h) {
   return decodeCanvas(c);
 }
 
+const scanHint = () => (viewMode === 'lib' ? 'Codice coperto dall\'etichetta? Inquadra la copertina e tocca «Foto copertina»' : 'Inquadra il codice a barre sul retro del libro');
 async function openScanner(mode) {
   setScanMode(mode === 'check' || mode === 'batch' ? mode : 'add');
   show('scanner');
@@ -3486,7 +3498,7 @@ async function openScanner(mode) {
   const caps = track && track.getCapabilities ? track.getCapabilities() : {};
   $('scan-torch').hidden = !caps.torch;
   $('scan-torch').dataset.on = '';
-  setScanStatus('Inquadra il codice a barre sul retro del libro');
+  setScanStatus(scanHint());
   scan.timer = setInterval(scanTick, 160);
 }
 
@@ -3519,7 +3531,7 @@ async function onCode(text) {
     if (navigator.vibrate) navigator.vibrate(60);
     hide('scanner');
     const known = byBarcode(code);
-    if (known) return openBook(known, { banner: 'Questo libro è già ' + (known.list ? 'nella lista «' + known.list + '».' : 'in libreria.') });
+    if (known) return openDup(known);
     return openManualForCode(code);
   }
   scan.coverDraft = null;
@@ -3542,7 +3554,7 @@ function setScanMode(mode) {
   $('scan-mode-batch').classList.toggle('on', mode === 'batch');
   renderBatchBar();
   if (scan.stream) setScanStatus(mode === 'check' ? 'Inquadra il codice per sapere se il libro è già vostro'
-    : mode === 'batch' ? 'Inquadra un libro dopo l\'altro: li salvo da solo' : 'Inquadra il codice a barre sul retro del libro');
+    : mode === 'batch' ? (viewMode === 'lib' ? 'Un libro dopo l\'altro: inquadra il codice o tocca «Foto copertina»' : 'Inquadra un libro dopo l\'altro: li salvo da solo') : scanHint());
 }
 
 /* ---------- Scansione a raffica ----------
@@ -3579,7 +3591,7 @@ function batchCode(isbn, code) {
   if (dup) {
     if (navigator.vibrate) navigator.vibrate([40, 60, 40]);
     flashFrame('dup');
-    setScanStatus((dup.list ? 'Già tra i desideri: ' : 'Già in libreria: ') + '«' + (dup.title || isbn) + '»');
+    setScanStatus((dup.list ? 'Già tra i desideri: ' : isLib(dup) ? 'Già in Biblioteca: ' : 'Già in libreria: ') + '«' + (dup.title || isbn) + '»');
     return;
   }
   if (navigator.vibrate) navigator.vibrate(60);
@@ -3587,7 +3599,7 @@ function batchCode(isbn, code) {
   flashFrame('hit');
   if (code) {
     // Niente da cercare: il libro entra con il solo codice e va completato a mano nel riepilogo.
-    const b = { id: newId(), addedAt: Date.now(), updatedAt: Date.now(), isbn: '', barcode: code, title: '', genres: [], owners: [], list: '', status: '' };
+    const b = { id: newId(), addedAt: Date.now(), updatedAt: Date.now(), isbn: '', barcode: code, title: '', genres: [], owners: [], list: '', status: '', ...(viewMode === 'lib' ? libNew() : {}) };
     state.books.push(b);
     saveState();
     batch.items.push({ isbn: '', code, state: 'code', id: b.id });
@@ -3595,7 +3607,7 @@ function batchCode(isbn, code) {
     renderBatchBar();
     return;
   }
-  batch.items.push({ isbn, state: 'wait', id: '' });
+  batch.items.push({ isbn, state: 'wait', id: '', lib: viewMode === 'lib' });
   setScanStatus('Preso. Avanti il prossimo');
   renderBatchBar();
   runBatch();
@@ -3613,7 +3625,7 @@ async function batchLookup(item) {
       if (findSameBook(d)) { item.state = 'dup'; return; }
       await enrichFromCatalogs(d);
       const subj = d._subjects; delete d._subjects;
-      const b = { id: newId(), addedAt: Date.now(), updatedAt: Date.now(), owners: [], list: '', status: '', ...d, cover,
+      const b = { id: newId(), addedAt: Date.now(), updatedAt: Date.now(), owners: [], list: '', status: '', ...(item.lib ? libNew() : {}), ...d, cover,
         genres: suggestGenres(subj, d.authors, d.plot).genres.filter((g) => state.genres.includes(g)) };
       state.books.push(b);
       item.id = b.id; item.isbn = b.isbn || '';
@@ -3648,7 +3660,7 @@ async function batchLookup(item) {
   let b = item.id ? state.books.find((x) => x.id === item.id) : null;
   if (!b) {
     if (state.books.some((x) => x.isbn === item.isbn)) { item.state = 'ok'; return; }
-    b = { id: newId(), addedAt: Date.now(), isbn: item.isbn, title: '', genres: [], owners: [], list: '', status: '' };
+    b = { id: newId(), addedAt: Date.now(), isbn: item.isbn, title: '', genres: [], owners: [], list: '', status: '', ...(item.lib ? libNew() : {}) };
     state.books.push(b);
     item.id = b.id;
   }
@@ -3713,6 +3725,7 @@ function renderBatch() {
     : '<p class="hint">Nessun mobile ancora: si creano dalle Impostazioni o dalla scheda di un libro.</p>';
   $('batch-status').innerHTML = Object.keys(STATUS).filter((k) => k !== 'reading').map((k) => `<button type="button" data-status="${k}" class="${all((b) => b.status === k) ? 'on' : ''}">${STATUS[k]}</button>`).join('');
   $('batch-apply').hidden = !books.length;
+  $('batch').classList.toggle('is-lib', books.some(isLib)); // i libri della biblioteca non hanno né proprietario né mobile
   const order = (r) => (r[0].state === 'wait' ? 2 : r[1] && (r[0].state !== 'ok' || isIncomplete(r[1])) ? 0 : 1);
   $('batch-list').innerHTML = [...rows].sort((a, b) => order(a) - order(b)).map(([it, b]) => (b
     ? bookRowHtml(it.state === 'ok' ? b : { ...b, title: b.title || (it.state === 'code' ? 'Codice da edicola o interno: scrivi il titolo' : it.state === 'failed' ? 'Non cercato: mancava la connessione' : 'Non trovato nei cataloghi'), authors: b.authors || (it.code ? 'Codice ' + it.code : 'ISBN ' + it.isbn) }, `data-id="${esc(b.id)}"`)
@@ -3937,8 +3950,8 @@ function batchApply(change) {
   renderList();
 }
 
-function showCheckResult(isbn, code) {
-  const book = isbn ? state.books.find((b) => b.isbn === isbn) : byBarcode(code);
+function showCheckResult(isbn, code, given) {
+  const book = given || (isbn ? state.books.find((b) => b.isbn === isbn) : byBarcode(code));
   scan.paused = true;
   scan.found = book || null;
   scan.isbn = isbn;
@@ -3948,6 +3961,10 @@ function showCheckResult(isbn, code) {
   $('scan-answer').textContent = !book ? 'No, non ce l\'avete' : book.list ? 'È tra i desideri' : digital ? 'Di carta no' : 'Sì, ce l\'avete già';
   $('scan-detail').textContent = !book ? (isbn ? 'ISBN ' + isbn : 'Codice ' + code + ': non è un ISBN, quindi lo riconosco solo se l\'avete già inserito con questo codice.')
     : '«' + book.title + '»' + (book.list ? ' è nella lista ' + book.list + '.' : digital ? ' lo avete solo su ' + mediaOf(book).map((m) => MEDIA[m]).join(' e ') + '.' : book.loanTo ? ' è in libreria, in prestito a ' + book.loanTo + '.' : ' è in libreria' + (book.shelf ? ': ' + book.shelf : '') + '.');
+  if (book && isLib(book)) {
+    $('scan-answer').textContent = book.restituitoIl ? 'Non è vostro' : 'È della biblioteca';
+    $('scan-detail').textContent = '«' + book.title + '» ' + (book.restituitoIl ? 'l\'avevate preso in biblioteca (restituito il ' + shortDate(book.restituitoIl) + ').' : 'l\'avete a casa in prestito.' + (libDue(book) ? ' ' + libDue(book).label + '.' : ''));
+  }
   $('scan-open').hidden = !book;
   $('scan-wish').hidden = Boolean(book);
   show('scan-result');
@@ -4040,7 +4057,7 @@ function pickManualResult(i) {
   // Per un libro da edicola il risultato è un'altra edizione: niente controllo doppioni sul suo ISBN.
   const dup = !pendingBarcode && data.isbn && state.books.find((b) => b.isbn === data.isbn);
   hide('manual');
-  if (dup) return openBook(dup, { banner: dup.list ? 'Questo libro è già nella lista desideri «' + dup.list + '».' : 'Questo libro è già in libreria.' });
+  if (dup) return openDup(dup);
   const s = suggestGenres(data.subjects, data.authors, data.description);
   const code = pendingBarcode;
   pendingBarcode = '';
@@ -5460,7 +5477,7 @@ async function init() {
 function openManualForCode(code) {
   if (canCoverAI()) {
     // Codice da edicola o interno: si parte dalla foto della copertina, con il codice già nella scheda.
-    openBook({ barcode: code, genres: [] }, { banner: 'Il codice ' + code + ' non è un ISBN (volume da edicola o libro vecchio). Fotografa la copertina: il Bibliotecario riconosce il libro e compila la scheda.', offerPhoto: true });
+    openBook({ barcode: code, genres: [] }, { banner: (viewMode === 'lib' ? 'Questa è l\'etichetta della biblioteca (' + code + '), non il codice del libro' : 'Il codice ' + code + ' non è un ISBN (volume da edicola o libro vecchio)') + '. Fotografa la copertina: il Bibliotecario riconosce il libro e compila la scheda.', offerPhoto: true });
     return;
   }
   openManual();

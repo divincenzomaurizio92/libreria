@@ -1256,3 +1256,5 @@ body[data-page="quotes"] .top { display: none; }
 .home-rate.lib-due svg { stroke: #C9822E; }
 .home-rate.lib-due.late { border-color: #A8392D; }
 .home-rate.lib-due.late svg { stroke: #E06A5A; }
+
+#batch.is-lib .lib-no { display: none; }

@@ -20,7 +20,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 
 /* Numero di versione: va aumentato a ogni modifica, qui e nei ?v= di index.html,
    così il telefono scarica i file nuovi invece di usare quelli in memoria. */
-const APP_VERSION = 96; // va tenuto uguale al numero in version.json
+const APP_VERSION = 97; // va tenuto uguale al numero in version.json
 
 const STORAGE_KEY = 'libreria.v1';
 const DEFAULT_GENRES = [
@@ -181,7 +181,20 @@ const mediaOf = (b) => {
   return b.list ? m.filter((k) => k !== 'paper') : m.length ? m : ['paper'];
 };
 const hasPaper = (b) => mediaOf(b).includes('paper');
-const isOwned = (b) => !b.list || mediaOf(b).length > 0; // lo si ha in almeno una forma
+const isOwned = (b) => !b.biblioteca && (!b.list || mediaOf(b).length > 0); // lo si ha in almeno una forma
+/* (v97) Biblioteca: libri presi in prestito. Non sono vostri, ma si leggono, si votano e servono per i post. */
+const isLib = (b) => Boolean(b.biblioteca);
+const canRead = (b) => isOwned(b) || isLib(b);
+const LIB_DAYS = 30;
+const addDays = (iso, n) => { const d = new Date((iso || today()) + 'T12:00:00'); d.setDate(d.getDate() + n); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+const daysTo = (iso) => Math.round((new Date(iso + 'T12:00:00') - new Date(today() + 'T12:00:00')) / 864e5);
+const shortDate = (iso) => { const d = new Date(iso + 'T12:00:00'); return isNaN(d) ? iso : d.toLocaleDateString('it-IT', { day: 'numeric', month: 'short' }); };
+// Scadenza di un libro della biblioteca ancora a casa: testo e colore (arancione da 5 giorni prima, rosso se scaduto).
+function libDue(b) {
+  if (!isLib(b) || b.restituitoIl || !b.scadenza) return null;
+  const n = daysTo(b.scadenza);
+  return { n, cls: n < 0 ? 'late' : n <= 5 ? 'soon' : '', label: n < 0 ? 'Scaduto da ' + (-n === 1 ? '1 giorno' : -n + ' giorni') : n === 0 ? 'Scade oggi' : n === 1 ? 'Scade domani' : 'Scade il ' + shortDate(b.scadenza) };
+}
 const MEDIA_ICON = {
   kindle: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="3" width="12" height="18" rx="2"/><path d="M9.5 7.5h5M9.5 11h5M9.5 14.5h3"/></svg>',
   audio: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3" y="14" width="4" height="6" rx="1.5"/><rect x="17" y="14" width="4" height="6" rx="1.5"/></svg>',
@@ -694,6 +707,7 @@ function bookRowHtml(b, attr) {
   const meta = [b.publisher, b.year, b.pages ? b.pages + ' pag.' : '', series, b.rating ? starsStr(b.rating) : '', b.list && Number(b.price) > 0 ? euro(b.price) : ''].filter(Boolean).join(' · ');
   const tags = (b.status === 'reading' ? '<span class="tag reading">In corso</span>' : b.status === 'toread' ? '<span class="tag">Da leggere</span>' : '')
     + (b.loanTo ? `<span class="tag loan">Prestato a ${esc(b.loanTo)}</span>` : '')
+    + (libDue(b) ? `<span class="tag due ${libDue(b).cls}">${esc(libDue(b).label)}</span>` : isLib(b) ? `<span class="tag">${b.restituitoIl ? 'Restituito il ' + esc(shortDate(b.restituitoIl)) : 'Biblioteca'}</span>` : '')
     + (b.list ? `<span class="tag wish">${esc(b.list)}</span>` : '')
     + (b.list && claims[b.id] ? `<span class="tag claim">🎁 ${claimName(b.id) ? 'Lo prende ' + esc(claimName(b.id)) : 'Già preso'}</span>` : '')
     + ownersOf(b).map((o) => `<span class="tag">${esc(o)}</span>`).join('')
@@ -732,7 +746,7 @@ function gridCellHtml(b) {
     ? `<img src="${esc(b.cover)}" alt="" loading="lazy" referrerpolicy="no-referrer" data-initial="${initial}">`
     : `<span class="ph-title">${esc(b.title || 'Senza titolo')}</span><span class="ph-rule"></span><span class="ph-author">${esc(firstAuthor(b.authors))}</span>`;
   return `<button class="cell${b.id === lastAddedId ? ' new' : ''}${selecting && selected.has(b.id) ? ' sel' : ''}" data-id="${esc(b.id)}">
-    <span class="cell-cover" style="background:${color};color:${inkOn(color)}">${inner}${b.status === 'reading' ? '<span class="badge">In corso</span>' : ''}${b.loanTo ? '<span class="badge loan-badge">In prestito</span>' : ''}${b.list && claims[b.id] ? `<span class="badge claim-badge">🎁 ${esc(claimName(b.id) || 'Preso')}</span>` : ''}${Number(b.rating) > 0 ? ratingBadge(b.rating) : ''}${mediaBadges(b) ? `<span class="media-badges">${mediaBadges(b)}</span>` : ''}</span>
+    <span class="cell-cover" style="background:${color};color:${inkOn(color)}">${inner}${b.status === 'reading' ? '<span class="badge">In corso</span>' : ''}${b.loanTo ? '<span class="badge loan-badge">In prestito</span>' : ''}${libDue(b) ? `<span class="badge due-badge ${libDue(b).cls}">${libDue(b).n < 0 ? 'Scaduto' : esc(libDue(b).label)}</span>` : ''}${b.list && claims[b.id] ? `<span class="badge claim-badge">🎁 ${esc(claimName(b.id) || 'Preso')}</span>` : ''}${Number(b.rating) > 0 ? ratingBadge(b.rating) : ''}${mediaBadges(b) ? `<span class="media-badges">${mediaBadges(b)}</span>` : ''}</span>
     <span class="cell-title">${esc(b.title || 'Senza titolo')}</span>
     ${b.list && Number(b.price) > 0 ? `<span class="cell-price">${euro(b.price)}</span>` : ''}
   </button>`;
@@ -869,7 +883,7 @@ const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g,
 const authorsOf = (b) => String(b.authors || '').split(/\s*,\s*/).filter(Boolean);
 const seriesNumOf = (b) => Number(b.seriesNum) || Number((String(b.subtitle || '').match(/\b(?:vol(?:ume)?|n|numero|tomo|libro)\.?\s*(\d+)/i) || [])[1]) || 0;
 /* (v94) Filtri per i post di Elena. */
-const toRate = (b) => isOwned(b) && b.status === 'read' && !Number(b.rating);
+const toRate = (b) => canRead(b) && b.status === 'read' && !Number(b.rating);
 const POSTF = {
   rate: ['Da valutare', toRate],
   ready: ['Pronti per il post', (b) => Boolean(b.prontoPost) && !b.pubblicato],
@@ -1409,7 +1423,7 @@ function openDiscover(i) {
 /* «Cosa leggo stasera?»: pesca a caso tra i Da leggere (rispettando il filtro attivo), anche per lunghezza. */
 let pickLen = '', pickId = '';
 function pickPool() {
-  return state.books.filter((b) => isOwned(b) && b.status === 'toread' && matchesFilter(b) && (!pickLen
+  return state.books.filter((b) => canRead(b) && !b.restituitoIl && b.status === 'toread' && matchesFilter(b) && (!pickLen
     || (pickLen === 'short' ? (Number(b.pages) || 300) < 250 : pickLen === 'long' ? (Number(b.pages) || 0) >= 400 : true)));
 }
 /* La trama aiuta a scegliere: corta, con «Leggi tutto». Se manca, si cerca nei cataloghi e si salva nel libro. */
@@ -1563,7 +1577,7 @@ function renderNav() {
   document.body.dataset.page = viewMode;
   if (typeof scheduleBackSync === 'function') scheduleBackSync(); // il gesto indietro deve sapere che si è cambiata pagina
   const h1 = document.querySelector('.top h1');
-  if (h1) h1.textContent = viewMode === 'wish' ? 'Desideri' : 'Libreria';
+  if (h1) h1.textContent = viewMode === 'wish' ? 'Desideri' : viewMode === 'lib' ? 'Biblioteca' : 'Libreria';
 }
 function sinceText(d) {
   if (!d) return '';
@@ -1573,7 +1587,7 @@ function sinceText(d) {
 function readingNow() {
   const me = pref('libreria.me', '');
   const mine = (b) => readsOf(b).some((r) => !r.end && r.who === me) || ownersOf(b).includes(me);
-  const all = state.books.filter((b) => isOwned(b) && b.status === 'reading');
+  const all = state.books.filter((b) => canRead(b) && b.status === 'reading');
   return me && state.owners.includes(me) ? [...all.filter(mine), ...all.filter((b) => !mine(b))] : all;
 }
 function renderHome() {
@@ -1625,7 +1639,8 @@ function renderHome() {
       <button class="home-tile" data-pick>${svg('<path d="M20 14A8 8 0 1 1 10 4a6 6 0 0 0 10 10z"/>')}<b>Cosa leggo stasera?</b><span>Te ne propongo uno</span></button>
       <button class="home-tile" data-home="shelf">${svg('<path d="M5 4v14M9 6v12M13 4v14M17 8v10M3 20h18"/>')}<b>Le mensole</b><span>Tutti i libri a scaffale</span></button>
     </div>
-    ${owned.some(toRate) ? `<button class="home-rate" data-rate-queue>${svg('<path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/>')}<span><b>${owned.filter(toRate).length === 1 ? '1 libro letto da valutare' : owned.filter(toRate).length + ' libri letti da valutare'}</b><small>Un voto dopo l'altro</small></span><i>›</i></button>` : ''}
+    ${libDueHome()}
+    ${state.books.some(toRate) ? `<button class="home-rate" data-rate-queue>${svg('<path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/>')}<span><b>${state.books.filter(toRate).length === 1 ? '1 libro letto da valutare' : state.books.filter(toRate).length + ' libri letti da valutare'}</b><small>Un voto dopo l'altro</small></span><i>›</i></button>` : ''}
     ${recent.length ? `<section class="home-recent" aria-label="Aggiunti di recente">
       <div class="home-sec-head"><h2>Aggiunti di recente</h2><button class="link-btn" data-home="all">Vedi tutti (${owned.length})</button></div>
       <div class="home-covers">${recent.map((b) => `<button class="home-cover" data-id="${esc(b.id)}" aria-label="${esc(b.title)}">${coverHtml(b, true)}</button>`).join('')}</div>
@@ -1689,12 +1704,13 @@ function renderList() {
   const q = $('search').value.trim().toLowerCase();
   const sort = $('sort').value;
   const wish = viewMode === 'wish';
-  const audio = viewMode === 'audio';
+  const lib = viewMode === 'lib';
+  const audio = lib; // la Biblioteca, come prima Audible, non ha filtri né sezioni della libreria
   const grouped = !wish && !audio && Boolean(groupBy) && filterGenre === groupFor;
   let owned = state.books.filter(isOwned);
   const wished = state.books.filter((b) => b.list);
-  const heard = state.books.filter((b) => mediaOf(b).includes('audio'));
-  const base = wish ? wished : audio ? heard : owned;
+  const libBooks = state.books.filter(isLib);
+  const base = wish ? wished : lib ? libBooks : owned;
   let books = base.filter((b) => {
     if (wish && filterList && b.list !== filterList) return false;
     if (!wish && !audio && !matchesFilter(b)) return false;
@@ -1719,16 +1735,16 @@ function renderList() {
 
   $('tab-library').textContent = 'Libreria (' + owned.length + ')';
   $('tab-wish').textContent = 'Desideri (' + wished.length + ')';
-  $('tab-audio').textContent = 'Audible (' + heard.length + ')';
-  for (const [id, on] of [['tab-library', !wish && !audio], ['tab-wish', wish], ['tab-audio', audio]]) {
+  $('tab-lib').textContent = 'Biblioteca (' + libBooks.filter((b) => !b.restituitoIl).length + ')';
+  for (const [id, on] of [['tab-library', !wish && !lib], ['tab-wish', wish], ['tab-lib', lib]]) {
     $(id).classList.toggle('on', on);
     $(id).setAttribute('aria-selected', on);
   }
 
   const total = base.length;
-  const one = wish ? '1 desiderio' : audio ? '1 ascoltato' : '1 libro';
-  const many = wish ? ' desideri' : audio ? ' ascoltati' : ' libri';
-  $('count').textContent = total === 0 ? (wish ? 'Nessun desiderio' : audio ? 'Nessun audiolibro' : 'Nessun libro')
+  const one = wish ? '1 desiderio' : '1 libro';
+  const many = wish ? ' desideri' : ' libri';
+  $('count').textContent = total === 0 ? (wish ? 'Nessun desiderio' : lib ? 'Nessun libro della biblioteca' : 'Nessun libro')
     : (total === 1 ? one : total + many) + (books.length !== total ? ' · ' + books.length + ' mostrati' : '');
   // Il numero dei libri è già nella scheda «Libreria (25)»: senza filtri in alto resta solo il saluto.
   if (!wish && !audio && total && books.length === total) $('count').textContent = greeting();
@@ -1798,8 +1814,8 @@ function renderList() {
   }
 
   if (!total) {
-    $('list').innerHTML = audio
-      ? `<div class="empty"><strong>Nessun audiolibro</strong>Tocca la penna e scrivi il titolo. Per un libro che avete già, apri la scheda e accendi «Audible» tra le versioni.</div>`
+    $('list').innerHTML = lib
+      ? `<div class="empty"><strong>Nessun libro della biblioteca</strong>Da qui, scansiona il libro preso in prestito: finisce in Biblioteca con la scadenza a ${LIB_DAYS} giorni.</div>`
       : wish
       ? `<div class="empty"><strong>Nessun desiderio</strong>Scansiona un libro in negozio, oppure aggiungilo con la penna: finirà nella lista che scegli.</div>`
       : `<div class="empty"><strong>La libreria è vuota</strong>
@@ -1807,7 +1823,18 @@ function renderList() {
   } else if (!books.length) {
     $('list').innerHTML = '<div class="empty"><strong>Nessun libro trovato</strong>Prova a cambiare ricerca o filtro.</div>';
   } else {
-    if (grouped && viewKind !== 'shelf') {
+    if (lib) {
+      // Due mensole: quelli ancora a casa (per scadenza) e quelli già restituiti (i più recenti prima).
+      const home = books.filter((b) => !b.restituitoIl).sort((a, b) => String(a.scadenza || '9').localeCompare(String(b.scadenza || '9')));
+      const back = books.filter((b) => b.restituitoIl).sort((a, b) => String(b.restituitoIl).localeCompare(String(a.restituitoIl)));
+      books = [...home, ...back];
+      const groups = [['In prestito ora', home], ['Restituiti', back]].filter(([, items]) => items.length);
+      const kind = viewKind === 'list' ? 'list' : 'grid';
+      $('list').innerHTML = groups.map(([label, items]) => `<section class="group">
+        <h3 class="shelf-label">${esc(label)} · ${items.length}</h3>
+        <div class="${kind === 'grid' ? 'grid-in' : 'rows-in'}">${items.map((b) => (kind === 'grid' ? gridCellHtml(b) : bookRowHtml(b, `data-id="${esc(b.id)}"`))).join('')}</div>
+      </section>`).join('');
+    } else if (grouped && viewKind !== 'shelf') {
       const groups = groupBooks(books, groupBy);
       books = groups.flatMap(([, items]) => items);
       $('list').innerHTML = groups.map(([label, items]) => `<section class="group">
@@ -1840,7 +1867,7 @@ function renderList() {
   $('btn-back').hidden = !backTo;
   const showing = total && books.length;
   const homeShelves = showing && !wish && !audio && viewKind === 'grid' && !grouped;
-  $('list').className = 'list' + (homeShelves ? ' home z' + gridZoom : showing && viewKind === 'shelf' ? ' shelves' : showing && grouped ? ' grouped z' + gridZoom : showing && viewKind === 'grid' ? ' grid z' + gridZoom : '');
+  $('list').className = 'list' + (lib && showing ? ' grouped z' + gridZoom : homeShelves ? ' home z' + gridZoom : showing && viewKind === 'shelf' ? ' shelves' : showing && grouped ? ' grouped z' + gridZoom : showing && viewKind === 'grid' ? ' grid z' + gridZoom : '');
   // Il pulsante dice a parole la vista attuale; toccandolo si apre l'elenco delle tre viste.
   // Solo i simboli: copertine e lista, un tocco per passare dall'una all'altra.
   $('view-cycle').innerHTML = ['grid', 'list'].map((k) => `<button data-view="${k}" class="${k === viewKind ? 'on' : ''}" aria-pressed="${k === viewKind}" aria-label="${VIEWS[k][0]}"><svg viewBox="0 0 24 24" aria-hidden="true">${VIEWS[k][1]}</svg></button>`).join('');
@@ -2091,7 +2118,8 @@ function renderView(b) {
       </div>
       ${tags.length ? `<div class="hero-tags">${tags.map(([label, go]) => go ? `<button class="tag" data-goto="${esc(go)}">${esc(label)}</button>` : `<span class="tag still">${esc(label)}</span>`).join('')}</div>` : ''}
     </div>
-    ${!isOwned(b) ? '' : `<div class="seg view-status" role="group" aria-label="Lettura">${Object.keys(STATUS).map((k) => `<button data-status="${k}" class="${b.status === k ? 'on' : ''}" aria-pressed="${b.status === k}">${STATUS[k]}</button>`).join('')}</div>`}
+    ${!canRead(b) ? '' : `<div class="seg view-status" role="group" aria-label="Lettura">${Object.keys(STATUS).map((k) => `<button data-status="${k}" class="${b.status === k ? 'on' : ''}" aria-pressed="${b.status === k}">${STATUS[k]}</button>`).join('')}</div>`}
+    ${isLib(b) ? `<p class="banner lib-banner ${libDue(b) ? libDue(b).cls : ''}" style="margin-top:16px">Dalla biblioteca${b.presoIl ? ', preso il ' + esc(itDate(b.presoIl)) : ''}. ${b.restituitoIl ? 'Restituito il ' + esc(itDate(b.restituitoIl)) + '.' : libDue(b) ? esc(libDue(b).label) + (libDue(b).n >= 2 ? '' : '') + '.' : ''}</p>` : ''}
     ${b.loanTo ? `<p class="banner" style="margin-top:16px">In prestito a ${esc(b.loanTo)}${b.loanDate ? ' dal ' + esc(itDate(b.loanDate)) : ''}.</p>` : ''}
     ${b.plot ? `<p class="view-label">Trama</p><p class="plot${b.plot.length > 320 ? ' clamp' : ''}" id="view-plot">${esc(b.plot)}</p>${b.plot.length > 320 ? '<button class="link-btn" data-act="plot">Leggi tutto</button>' : ''}` : ''}
     ${facts.length ? `<dl class="facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>` : ''}
@@ -2103,6 +2131,9 @@ function renderView(b) {
       ${claimName(b.id) ? '' : '<button class="link-btn" data-act="reveal">Mostra chi</button>'}<button class="link-btn" data-act="unclaim">Rendilo di nuovo libero</button></p>` : ''}
     <div class="view-actions">
       ${b.loanTo ? '<button class="btn primary wide" data-act="returned">È tornato a casa</button>' : ''}
+      ${isLib(b) && !b.restituitoIl ? `<button class="btn primary wide" data-act="lib-back">Restituito</button><button class="btn ghost wide" data-act="lib-renew">Rinnovato: altri ${LIB_DAYS} giorni</button>` : ''}
+      ${isLib(b) && b.restituitoIl ? '<button class="btn ghost wide" data-act="lib-again">Ripreso in prestito</button>' : ''}
+      ${isLib(b) ? '<button class="btn ghost wide" data-act="lib-bought">L\'abbiamo comprato: sposta in libreria</button>' : ''}
       ${b.list ? '<button class="btn primary wide" data-act="bought">Comprato: sposta in libreria</button>' : ''}
       ${b.status === 'read' && !b.readAt ? '<button class="btn ghost wide" data-act="readdate">Aggiungi quando l\'hai letto</button>' : ''}
       ${b.list && !(Number(b.price) > 0) ? '<button class="btn ghost wide" data-act="price">Aggiungi il prezzo di copertina</button>' : ''}
@@ -2734,6 +2765,9 @@ function openBook(book, opts = {}) {
   // Un libro nuovo va dove si sta guardando: in libreria, oppure nella lista desideri aperta.
   const defaultList = viewMode === 'wish' ? (filterList || state.wishlists[0] || '') : '';
   current = { book: { ...book }, isNew, selected: new Set(book.genres || []), list: isNew ? (book.list ?? defaultList) : (book.list || ''), media: new Set(mediaOf(book)) };
+  // (v97) Scansionando dalla scheda Biblioteca il libro nuovo è della biblioteca.
+  current.lib = isNew ? (book.biblioteca ?? (viewMode === 'lib' && !current.list)) : Boolean(book.biblioteca);
+  if (current.lib) current.list = '';
   if (current.list) current.media.delete('paper');
   $('book-heading').textContent = isNew ? 'Nuovo libro' : 'Modifica';
   $('book-close').innerHTML = isNew ? 'Annulla' : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Indietro';
@@ -2782,7 +2816,10 @@ function openBook(book, opts = {}) {
   $('f-buyloan-note').textContent = book.loanTo ? '· prestato a ' + book.loanTo : '';
   $('f-edition').open = false;
   // Un libro che è già in libreria non va nei desideri: la scelta «Dove lo metto» non serve.
-  document.querySelector('.field[data-key="list"]').hidden = !isNew && !book.list;
+  document.querySelector('.field[data-key="list"]').hidden = !isNew && !book.list && !book.biblioteca;
+  $('f-presoIl').value = book.presoIl || (current.lib ? today() : '');
+  $('f-scadenza').value = book.scadenza || (current.lib ? addDays(book.presoIl || today(), LIB_DAYS) : '');
+  $('f-restituitoIl').value = book.restituitoIl || '';
   renderFormLists();
   renderFormCover();
   renderFormGenres();
@@ -2796,7 +2833,7 @@ function openBook(book, opts = {}) {
 function formSig() {
   if (!current) return '';
   return JSON.stringify([FIELDS.map((k) => ($('f-' + k) ? $('f-' + k).value : '')), [...current.selected].sort(), [...(current.owners || [])].sort(),
-    current.place || '', current.status || '', current.rating || 0, [...(current.media || [])].sort(), current.list || '', current.book.cover || '', $('f-prontoPost').checked, $('f-pubblicato').checked, Boolean(current.pastRead)]);
+    current.place || '', current.status || '', current.rating || 0, [...(current.media || [])].sort(), current.list || '', current.book.cover || '', $('f-prontoPost').checked, $('f-pubblicato').checked, Boolean(current.pastRead), Boolean(current.lib), $('f-presoIl').value, $('f-scadenza').value, $('f-restituitoIl').value]);
 }
 function closeBookForm() {
   if (!$('book').hidden && current && current.sig0 && formSig() !== current.sig0) {
@@ -2824,6 +2861,16 @@ function renderFormCover() {
     });
   }
   if (!b.cover) { b.color = ''; b.colorFor = ''; }
+}
+
+/* (v97) Nella Home, solo se qualcosa va riportato in biblioteca entro 5 giorni (o è già scaduto). */
+function libDueHome() {
+  const due = state.books.map((b) => [b, libDue(b)]).filter(([, d]) => d && d.n <= 5).sort((a, b) => a[1].n - b[1].n);
+  if (!due.length) return '';
+  const late = due.some(([, d]) => d.n < 0);
+  const first = due[0][1];
+  const title = due.length === 1 ? '«' + (due[0][0].title || 'Un libro') + '» da riportare in biblioteca' : due.length + ' libri da riportare in biblioteca';
+  return `<button class="home-rate lib-due${late ? ' late' : ''}" data-go-lib><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16M6 20V9M10 20V9M14 20V9M18 20V9M3 9l9-5 9 5z"/></svg><span><b>${esc(title)}</b><small>${esc(first.label)}</small></span><i>›</i></button>`;
 }
 
 /* (v94) «Da valutare»: i libri letti senza voto, uno dopo l'altro. Si trascina sulle stelle,
@@ -2868,7 +2915,7 @@ function renderFormStatus() {
     b.setAttribute('aria-pressed', b.dataset.status === current.status);
   }
   // Lo stato di lettura vale per i libri posseduti, non per i desideri.
-  $('f-status-field').hidden = Boolean(current.list) && !current.media.size;
+  $('f-status-field').hidden = !current.lib && Boolean(current.list) && !current.media.size;
   $('f-readAt-field').hidden = current.status !== 'read';
   // (v92) «La mia lettura per il post» solo per i libri letti.
   $('f-post-read').hidden = current.status !== 'read';
@@ -2960,13 +3007,18 @@ function renderFormLists() {
   // «In libreria» con l'icona dei libri; le liste desideri con un cuore, separate da una piccola scritta.
   const ICON_BOOKS = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h3v16H5zM10 4h3v16h-3zM15.2 5.2l2.9-.8 3.6 14.7-2.9.8z"/></svg>';
   const ICON_HEART = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg>';
-  const chip = (value, label, icon) => `<button type="button" class="chip place-chip${current.list === value ? ' on' : ''}" data-list="${esc(value)}" aria-pressed="${current.list === value}">${icon}${esc(label)}</button>`;
-  $('f-lists').innerHTML = chip('', 'In libreria', ICON_BOOKS)
+  const chip = (value, label, icon) => { const on = current.list === value && !current.lib; return `<button type="button" class="chip place-chip${on ? ' on' : ''}" data-list="${esc(value)}" aria-pressed="${on}">${icon}${esc(label)}</button>`; };
+  const ICON_LIB = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16M6 20V9M10 20V9M14 20V9M18 20V9M3 9l9-5 9 5z"/></svg>';
+  const libChip = `<button type="button" class="chip place-chip${current.lib ? ' on' : ''}" data-lib aria-pressed="${current.lib}">${ICON_LIB}In biblioteca</button>`;
+  $('f-lists').innerHTML = chip('', 'In libreria', ICON_BOOKS) + libChip
     + (state.wishlists.length ? '<span class="chips-sep">Desideri</span>' + state.wishlists.map((l) => chip(l, l, ICON_HEART)).join('') : '');
   // In lista desideri il cartaceo è quello che si vorrebbe: restano da indicare Kindle e Audible, se ci sono già.
   $('f-media-label').innerHTML = current.list ? 'Versione che avete già <small>(il cartaceo è il desiderio)</small>' : 'Versione';
   $('f-media').innerHTML = Object.keys(MEDIA).filter((k) => !(current.list && k === 'paper')).map((k) => `<button type="button" class="chip${current.media.has(k) ? ' on' : ''}" data-media="${k}" aria-pressed="${current.media.has(k)}">${MEDIA[k]}</button>`).join('');
-  $('book').classList.toggle('is-digital', !current.list && !current.media.has('paper'));
+  $('book').classList.toggle('is-digital', !current.lib && !current.list && !current.media.has('paper'));
+  $('book').classList.toggle('is-lib', Boolean(current.lib));
+  $('f-lib').hidden = !current.lib;
+  $('f-copy-title').textContent = current.lib ? 'La vostra lettura' : 'La vostra copia';
   renderFormStatus();
 }
 
@@ -3023,17 +3075,23 @@ function readForm() {
   }
   b.isbn = toIsbn13(b.isbn) || cleanIsbn(b.isbn);
   b.genres = state.genres.filter((g) => current.selected.has(g));
-  b.list = current.list || '';
+  b.list = current.lib ? '' : (current.list || '');
+  if (current.lib) {
+    b.biblioteca = true; b.media = []; b.owners = []; b.shelf = ''; b.loanTo = ''; b.loanDate = ''; b.price = ''; b.boughtAt = '';
+    b.presoIl = $('f-presoIl').value || today();
+    b.scadenza = $('f-scadenza').value || addDays(b.presoIl, LIB_DAYS);
+    b.restituitoIl = $('f-restituitoIl').value || '';
+  } else if (b.biblioteca) { b.biblioteca = false; }
   b.media = Object.keys(MEDIA).filter((k) => current.media.has(k) && !(b.list && k === 'paper'));
   if (!b.list && !b.media.length) b.media = ['paper'];
   if (!b.list && !b.media.includes('paper')) { current.place = ''; b.format = ''; b.loanTo = ''; }
-  if (current.pastRead && isOwned(b) && current.status === 'read') {
+  if (current.pastRead && canRead(b) && current.status === 'read') {
     // (v94) «Letto in passato»: nessuna data inventata, al massimo l'anno scritto da chi lo segna.
     const who = readerFor(b);
     b.reads = readsOf(b).filter((r) => r.end || (who && r.who && r.who !== who));
     b.status = 'read';
     b.startedAt = '';
-  } else setStatus(b, isOwned(b) ? current.status : '');
+  } else setStatus(b, canRead(b) ? current.status : '');
   if (b.status === 'read' && $('f-readAt').value) b.readAt = $('f-readAt').value;
   b.prontoPost = $('f-prontoPost').checked;
   b.pubblicato = $('f-pubblicato').checked;
@@ -3107,7 +3165,7 @@ function saveBook(noReview) {
   refreshColors();
   if (!$('view').hidden) renderView(b);
   if (!$('batch').hidden) renderBatch();
-  toast(b.list ? 'Salvato in «' + b.list + '»' : current.isNew ? 'Aggiunto in libreria' : 'Salvato', null, null, b.cover);
+  toast(b.list ? 'Salvato in «' + b.list + '»' : current.isNew ? (b.biblioteca ? 'Aggiunto in Biblioteca, da restituire entro il ' + shortDate(b.scadenza) : 'Aggiunto in libreria') : 'Salvato', null, null, b.cover);
   // Segnato «Letto» dal modulo senza dare un voto: si chiede subito la recensione.
   if (!noReview && b.status === 'read' && !wasRead && !b.rating) openReview(b);
   return true;
@@ -3978,7 +4036,7 @@ async function manualSearch(text, live) {
 function pickManualResult(i) {
   const data = manualResults[i];
   if (!data) return;
-  const toAudio = viewMode === 'audio';
+  const toLib = viewMode === 'lib';
   // Per un libro da edicola il risultato è un'altra edizione: niente controllo doppioni sul suo ISBN.
   const dup = !pendingBarcode && data.isbn && state.books.find((b) => b.isbn === data.isbn);
   hide('manual');
@@ -3988,7 +4046,7 @@ function pickManualResult(i) {
   pendingBarcode = '';
   if (code) return openBook({ ...data, isbn: '', barcode: code, subjects: undefined, description: undefined, plot: data.description || '', plotTried: true, genres: s.genres },
     { banner: 'Codice ' + code + ' salvato nella scheda. Titolo, autore e trama vengono da un\'altra edizione: controlla editore, anno e copertina.' });
-  openBook({ ...data, list: toAudio ? '' : undefined, media: toAudio ? ['audio'] : undefined, subjects: undefined, description: undefined, plot: data.description || '', plotTried: true, genres: s.genres }, { genreNote: s.genres.length ? '(suggerito, correggilo se serve)' : '(scegline uno o più)' });
+  openBook({ ...data, list: toLib ? '' : undefined, biblioteca: toLib || undefined, subjects: undefined, description: undefined, plot: data.description || '', plotTried: true, genres: s.genres }, { genreNote: s.genres.length ? '(suggerito, correggilo se serve)' : '(scegline uno o più)' });
 }
 
 /* ================= 9. IMPOSTAZIONI, BACKUP, ESPORTAZIONE ================= */
@@ -4014,7 +4072,7 @@ function downloadBackup() {
 function exportCsv() {
   const cols = [['title', 'Titolo'], ['subtitle', 'Sottotitolo'], ['authors', 'Autore'], ['publisher', 'Casa editrice'], ['year', 'Anno'], ['pages', 'Pagine'], ['genres', 'Genere'], ['isbn', 'ISBN'], ['list', 'Lista'], ['status', 'Lettura'], ['readAt', 'Letto nel'], ['owners', 'Di chi è'], ['rating', 'Voto'], ['notes', 'Commento'], ['shelf', 'Mobile'], ['shelfRow', 'Ripiano'], ['series', 'Serie'], ['seriesNum', 'Numero'], ['format', 'Formato'], ['media', 'Versione'], ['theme', 'Tema'], ['boughtAt', 'Comprato il'], ['price', 'Prezzo'], ['loanTo', 'Prestato a'], ['loanDate', 'Prestato dal']];
   const cell = (v) => '"' + String(Array.isArray(v) ? v.join(', ') : v ?? '').replace(/"/g, '""') + '"';
-  const rows = [cols.map((c) => cell(c[1])).join(';')].concat(state.books.map((b) => cols.map((c) => cell(c[0] === 'list' ? (b.list || 'Libreria') : c[0] === 'media' ? mediaOf(b).map((m) => MEDIA[m]) : c[0] === 'owners' ? ownersOf(b) : c[0] === 'status' ? (STATUS[b.status] || '') : b[c[0]])).join(';')));
+  const rows = [cols.map((c) => cell(c[1])).join(';')].concat(state.books.map((b) => cols.map((c) => cell(c[0] === 'list' ? (b.biblioteca ? 'Biblioteca' : b.list || 'Libreria') : c[0] === 'media' ? mediaOf(b).map((m) => MEDIA[m]) : c[0] === 'owners' ? ownersOf(b) : c[0] === 'status' ? (STATUS[b.status] || '') : b[c[0]])).join(';')));
   download('libreria-' + today() + '.csv', '﻿' + rows.join('\r\n'), 'text/csv;charset=utf-8');
 }
 
@@ -4440,11 +4498,12 @@ async function init() {
   $('filter-done').addEventListener('click', () => { hide('filter-sheet'); window.scrollTo(0, 0); });
   $('tab-library').addEventListener('click', () => { backTo = null; viewMode = 'library'; renderList(); });
   $('tab-wish').addEventListener('click', () => { backTo = null; viewMode = 'wish'; renderList(); });
-  $('tab-audio').addEventListener('click', () => {
-    backTo = null; viewMode = 'audio';
-    if (viewKind === 'shelf') viewKind = flatView === 'list' ? 'list' : 'grid'; // gli audiolibri non stanno su uno scaffale
+  $('tab-lib').addEventListener('click', () => {
+    backTo = null; viewMode = 'lib';
+    if (viewKind === 'shelf') viewKind = flatView === 'list' ? 'list' : 'grid'; // i libri della biblioteca non stanno sui vostri scaffali
     renderList();
   });
+  $('list').addEventListener('click', (e) => { if (e.target.closest('[data-go-lib]')) { e.stopImmediatePropagation(); backTo = null; viewMode = 'lib'; if (viewKind === 'shelf') viewKind = 'grid'; renderList(); window.scrollTo(0, 0); } }, true);
   const closeViewMenu = () => { $('view-menu').hidden = true; $('view-cycle').setAttribute('aria-expanded', 'false'); };
   $('view-cycle').addEventListener('click', (e) => {
     const btn = e.target.closest('[data-view]');
@@ -4749,6 +4808,21 @@ async function init() {
     if (btn.dataset.act === 'reads-new') { b.reads = [...readsOf(b), { id: newId(), who: readerFor(b), start: '', end: '' }]; renderView(b); return; }
     if (btn.dataset.act === 'reads-del') { b.reads = readsOf(b).filter((r) => r.id !== btn.dataset.r); b.updatedAt = Date.now(); saveState(); renderView(b); return; }
     if (btn.dataset.act === 'reveal') { claimRevealed.add(b.id); renderView(b); renderList(); return; }
+    if (btn.dataset.act.startsWith('lib-')) {
+      const act = btn.dataset.act;
+      const prev = { restituitoIl: b.restituitoIl, scadenza: b.scadenza, presoIl: b.presoIl, biblioteca: b.biblioteca, media: b.media };
+      let msg = '';
+      if (act === 'lib-back') { b.restituitoIl = today(); msg = 'Restituito: resta tra i «Restituiti»'; }
+      if (act === 'lib-renew') { b.scadenza = addDays(b.scadenza && daysTo(b.scadenza) > 0 ? b.scadenza : today(), LIB_DAYS); msg = 'Rinnovato fino al ' + shortDate(b.scadenza); }
+      if (act === 'lib-again') { b.restituitoIl = ''; b.presoIl = today(); b.scadenza = addDays(today(), LIB_DAYS); msg = 'Di nuovo in prestito fino al ' + shortDate(b.scadenza); }
+      if (act === 'lib-bought') {
+        if (!confirm('Spostare «' + (b.title || 'il libro') + '» in Libreria? Letture, voto, citazioni e campi del post restano.')) return;
+        b.biblioteca = false; b.media = ['paper']; if (!b.boughtAt) b.boughtAt = today(); msg = 'Spostato in libreria';
+      }
+      b.updatedAt = Date.now(); saveState(); renderList(); renderView(b);
+      toast(msg, 'Annulla', () => { Object.assign(b, prev); b.updatedAt = Date.now(); saveState(); renderList(); renderView(b); });
+      return;
+    }
     if (btn.dataset.act === 'returned') { b.loanTo = ''; b.loanDate = ''; }
     if (btn.dataset.act === 'bought') { const had = mediaOf(b); b.list = ''; b.media = ['paper', ...had]; if (!b.boughtAt) b.boughtAt = today(); }
     b.updatedAt = Date.now();
@@ -5078,7 +5152,7 @@ async function init() {
   $('manual-empty').addEventListener('click', () => {
     hide('manual');
     if (pendingBarcode) { const code = pendingBarcode; pendingBarcode = ''; return openBook({ title: $('manual-q').value.trim(), genres: [], barcode: code }); }
-    openBook(viewMode === 'audio' ? { title: $('manual-q').value.trim(), genres: [], list: '', media: ['audio'] } : { title: $('manual-q').value.trim(), genres: [] }); });
+    openBook(viewMode === 'lib' ? { title: $('manual-q').value.trim(), genres: [], list: '', biblioteca: true } : { title: $('manual-q').value.trim(), genres: [] }); });
   $('manual-q').addEventListener('input', () => {
     clearTimeout(manualTimer);
     const text = $('manual-q').value.trim();
@@ -5139,6 +5213,13 @@ async function init() {
   $('f-lists').addEventListener('click', (e) => {
     const chip = e.target.closest('.chip');
     if (!chip) return;
+    if (chip.hasAttribute('data-lib')) {
+      current.lib = true; current.list = '';
+      if (!$('f-presoIl').value) $('f-presoIl').value = today();
+      if (!$('f-scadenza').value) $('f-scadenza').value = addDays($('f-presoIl').value, LIB_DAYS);
+      renderFormLists(); return;
+    }
+    if (current.lib) { current.lib = false; if (!chip.dataset.list) current.media.add('paper'); }
     const was = current.list;
     current.list = chip.dataset.list;
     if (current.list) current.media.delete('paper'); else if (was) current.media.add('paper');
@@ -5392,8 +5473,8 @@ function openManual() {
   pendingBarcode = '';
   $('manual-q').value = '';
   $('manual-results').innerHTML = '';
-  $('manual-status').textContent = viewMode === 'audio' ? 'Scrivi il titolo dell\'audiolibro: i risultati arrivano mentre scrivi. Verrà salvato come ascoltato su Audible.' : 'Scrivi le prime lettere del titolo o dell\'autore: i risultati arrivano mentre scrivi.';
-  $('manual-title').textContent = viewMode === 'audio' ? 'Aggiungi un audiolibro' : 'Aggiungi a mano';
+  $('manual-status').textContent = viewMode === 'lib' ? 'Scrivi il titolo del libro preso in biblioteca: i risultati arrivano mentre scrivi.' : 'Scrivi le prime lettere del titolo o dell\'autore: i risultati arrivano mentre scrivi.';
+  $('manual-title').textContent = viewMode === 'lib' ? 'Libro della biblioteca' : 'Aggiungi a mano';
   manualSeq++;
   show('manual');
   $('manual-q').focus();

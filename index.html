@@ -8,15 +8,15 @@
 <script>document.documentElement.dataset.theme = 'night';</script>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Libreria">
-<link rel="manifest" href="manifest.webmanifest?v=96">
-<link rel="icon" href="icons/icon.svg?v=96" type="image/svg+xml">
-<link rel="apple-touch-icon" href="icons/icon-180.png?v=96">
+<link rel="manifest" href="manifest.webmanifest?v=97">
+<link rel="icon" href="icons/icon.svg?v=97" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-180.png?v=97">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="mobile-web-app-capable" content="yes">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;1,9..144,400;1,9..144,500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=96">
+<link rel="stylesheet" href="style.css?v=97">
 </head>
 <body>
 <div class="save-warning" id="save-warning" role="alert" hidden>⚠ Le ultime modifiche non sono salvate sul telefono. Scarica un backup dalle Impostazioni.</div>
@@ -41,7 +41,7 @@
   <div class="tabs" role="tablist">
     <button class="tab on" id="tab-library" role="tab" aria-selected="true">Libreria</button>
     <button class="tab" id="tab-wish" role="tab" aria-selected="false">Desideri</button>
-    <button class="tab" id="tab-audio" role="tab" aria-selected="false">Audible</button>
+    <button class="tab" id="tab-lib" role="tab" aria-selected="false">Biblioteca</button>
   </div>
   <div class="tools" id="tools" hidden>
     <input type="search" id="search" placeholder="Titolo, autore, ISBN, note" autocomplete="off" aria-label="Cerca nella libreria">
@@ -277,6 +277,14 @@
       </div>
     </div>
 
+    <fieldset class="field lib-fields" id="f-lib" hidden>
+      <div class="grid2">
+        <div class="field"><label for="f-presoIl">Preso il</label><input id="f-presoIl" type="date"></div>
+        <div class="field"><label for="f-scadenza">Da restituire entro</label><input id="f-scadenza" type="date"></div>
+      </div>
+      <div class="field"><label for="f-restituitoIl">Restituito il <small>(vuoto se è ancora a casa)</small></label><input id="f-restituitoIl" type="date"></div>
+    </fieldset>
+
     <div class="field" id="f-media-field">
       <label id="f-media-label">Ce l'ho in versione</label>
       <div class="chips" id="f-media"></div>
@@ -305,8 +313,8 @@
       <button type="button" class="link-btn f-past" id="f-past">L'ho letto in passato…</button>
     </div>
 
-    <h3>La vostra copia</h3>
-    <div class="field">
+    <h3 id="f-copy-title">La vostra copia</h3>
+    <div class="field" id="f-owners-field">
       <label>Di chi è</label>
       <div class="chips" id="f-owners"></div>
       <div class="row" id="f-owner-row" hidden>
@@ -614,7 +622,7 @@
 <div class="toast" id="toast" hidden role="status"></div>
 <div class="update-bar" id="update-bar" hidden role="status"><span>C'è una versione nuova dell'app</span><button class="btn primary" id="update-go">Aggiorna</button></div>
 
-<script src="vendor/zxing.min.js?v=96"></script>
+<script src="vendor/zxing.min.js?v=97"></script>
 <!-- ============ CARTOLINA DELLA CITAZIONE ============ -->
 <section class="sheet" id="qcard" hidden aria-label="Cartolina della citazione">
   <div class="sheet-head">
@@ -656,8 +664,8 @@
   </div>
 </section>
 
-<script src="app.js?v=96"></script>
-<script src="vendor/supabase.min.js?v=96"></script>
-<script src="cloud.js?v=96"></script>
+<script src="app.js?v=97"></script>
+<script src="vendor/supabase.min.js?v=97"></script>
+<script src="cloud.js?v=97"></script>
 </body>
 </html>

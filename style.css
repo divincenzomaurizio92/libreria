@@ -1240,3 +1240,19 @@ body[data-page="quotes"] .top { display: none; }
 .home-rate span { flex: 1; display: grid; }
 .home-rate small { color: var(--muted); }
 .home-rate i { font-style: normal; color: var(--muted); font-size: 22px; }
+
+/* ---------- v97: Biblioteca ---------- */
+#book.is-lib #f-media-field, #book.is-lib #f-owners-field, #book.is-lib .field:has(#f-places),
+#book.is-lib #f-buyloan, #book.is-lib #f-list-new, #book.is-lib #f-list-add, #book.is-lib .paper-only { display: none; }
+.lib-fields { border: 0; padding: 0; margin: 0; }
+.lib-fields[hidden] { display: none; }
+.cell-cover .badge.due-badge { top: 8px !important; bottom: auto !important; left: 0; background: rgba(31,23,18,.88); color: #F1E4CF; z-index: 3; }
+.badge.due-badge.soon { background: #C9822E; color: #1F1712; }
+.badge.due-badge.late { background: #A8392D; color: #FFF3EC; }
+.tag.due.soon { background: #C9822E; color: #1F1712; }
+.tag.due.late { background: #A8392D; color: #FFF3EC; }
+.lib-banner.soon { border-color: #C9822E; }
+.lib-banner.late { border-color: #A8392D; }
+.home-rate.lib-due svg { stroke: #C9822E; }
+.home-rate.lib-due.late { border-color: #A8392D; }
+.home-rate.lib-due.late svg { stroke: #E06A5A; }

@@ -133,7 +133,8 @@ mancanti nella vostra lingua; risposta tenuta sul telefono 30 giorni). Modello S
 - **Funzione `libreria-claude`:** azioni `autore`, `scopri`, `pagina` (citazioni), `copertina`, `prezzi`. Dalla v14 su
   Supabase il file distribuito è un piccolo `index.ts` che importa il codice dal repository **fissato a un commit**
   (raw.githubusercontent.com/…/<commit>/supabase/functions/libreria-claude/index.ts): per aggiornarla si fa commit del
-  file e si ridistribuisce l'entry con il nuovo commit.
+  file e si ridistribuisce l'entry con il nuovo commit. Dalla v15: `copertina` restituisce gli angoli nel verso di
+  lettura (raddrizza le foto di traverso), `prezzi` considera solo l'edizione di carta.
 
 ---
 

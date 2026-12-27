@@ -95,7 +95,7 @@ async function autore(b: any) {
   const prompt = `Sei l'assistente di una libreria di casa italiana. Autore: «${nome}».\n`
     + `Libri di questo autore che la famiglia ha già:\n${vostri || "(nessuno)"}\n\n`
     + `Cerca sul web (siti degli editori, Amazon.it, IBS, Feltrinelli, Wikipedia) i libri di questo autore pubblicati in ${lin}, e indica quelli che la famiglia NON ha ancora.\n`
-    + `Regole: solo edizioni in ${lin} realmente pubblicate; per le saghe a volumi indica nome della saga e numero del volume, e metti i volumi che mancano tra quelli posseduti (es. hanno 1-5: proponi 6, 7, …);\n`
+    + `Regole: solo edizioni di carta in ${lin} realmente pubblicate (ISBN e prezzo del cartaceo, mai dell'ebook); per le saghe a volumi indica nome della saga e numero del volume, e metti i volumi che mancano tra quelli posseduti (es. hanno 1-5: proponi 6, 7, …);\n`
     + `ordina: prima i volumi mancanti delle saghe che hanno già, in ordine di numero; poi le altre saghe e i libri singoli in ordine di uscita. Al massimo 20 libri.\n`
     + `Sii rapido: bastano una o due ricerche mirate (per esempio la bibliografia dell'autore e la pagina della saga), non controllare libro per libro.\n`
     + `Non inventare: se non sei sicuro di ISBN o prezzo, metti null. Non ripetere libri che hanno già (stesso titolo e stesso numero).\n`
@@ -185,6 +185,19 @@ async function pagina(b: any) {
 
 // Copertina: dalla foto si leggono titolo, autore ed editore, si trovano i quattro angoli per ritagliarla
 // e, se serve, si cerca sul web l'edizione (ISBN, anno, pagine). Per i libri senza codice a barre.
+// L'app raddrizza la foto partendo dall'angolo in alto a sinistra della copertina: qui gli angoli si rimettono
+// nell'ordine della foto e poi si fa partire il giro dal lato dove sta la testa del titolo.
+function nelVersoDiLettura(angoli: number[][] | null, verso: string, W: number, H: number): number[][] | null {
+  const giri = ["alto", "destra", "basso", "sinistra"].indexOf(verso);
+  if (giri < 0 || (!angoli && giri === 0)) return angoli;
+  const p = angoli || (W && H ? [[0, 0], [W, 0], [W, H], [0, H]] : null);
+  if (!p) return null;
+  const cx = p.reduce((t, q) => t + q[0], 0) / 4, cy = p.reduce((t, q) => t + q[1], 0) / 4;
+  const ord = [...p].sort((a, b) => Math.atan2(a[1] - cy, a[0] - cx) - Math.atan2(b[1] - cy, b[0] - cx)); // senso orario nella foto
+  let da = 0;
+  for (let i = 1; i < 4; i++) if (ord[i][0] + ord[i][1] < ord[da][0] + ord[da][1]) da = i;
+  return [0, 1, 2, 3].map((i) => ord[(da + giri + i) % 4]);
+}
 async function copertina(b: any) {
   const img = String(b.immagine || "");
   if (!/^[A-Za-z0-9+/=]+$/.test(img) || img.length < 1000 || img.length > 7_000_000) return { ok: false, error: "foto non valida" };
@@ -192,10 +205,11 @@ async function copertina(b: any) {
   const cerca = b.cerca !== false;
   const testo = `Questa è la foto della copertina di un libro della nostra libreria di casa (foto di ${W}×${H} pixel).\n`
     + `1) Leggi dalla copertina: titolo, sottotitolo, autore o autori, editore, collana e numero nella collana se ci sono.\n`
-    + `2) Trova i quattro angoli della SOLA copertina anteriore (senza dorso, tavolo, dita o sfondo), in pixel della foto, nell'ordine: in alto a sinistra, in alto a destra, in basso a destra, in basso a sinistra. Se la copertina riempie tutta la foto, usa gli angoli della foto.\n`
-    + (cerca ? `3) Con una ricerca sul web (IBS, Feltrinelli, Mondadori Store, Amazon.it, Libraccio, il sito dell'editore) trova l'edizione italiana che corrisponde a questa copertina: ISBN-13, anno di questa edizione, numero di pagine. Se è un vecchio volume senza ISBN (Oscar Mondadori anni '70, volumi da edicola) indica almeno l'anno se lo trovi, e isbn null.\n` : `3) Non cercare sul web.\n`)
+    + `2) Trova i quattro angoli della SOLA copertina anteriore (senza dorso, tavolo, dita o sfondo), in pixel della foto, nell'ordine in cui si VEDONO nella foto (non contano le scritte): in alto a sinistra, in alto a destra, in basso a destra, in basso a sinistra. Se la copertina riempie tutta la foto, usa gli angoli della foto.\n`
+    + `   Il libro può essere fotografato di traverso o capovolto: in "verso" scrivi verso quale lato della FOTO punta la parte alta della copertina, cioè la testa delle lettere del titolo: "alto" (si legge dritto), "destra", "basso" (capovolto) o "sinistra". Guarda bene le lettere del titolo e le figure; un dorso scritto in verticale non conta.\n`
+    + (cerca ? `3) Con una ricerca sul web (IBS, Feltrinelli, Mondadori Store, Amazon.it, Libraccio, il sito dell'editore) trova l'edizione italiana DI CARTA che corrisponde a questa copertina: ISBN-13 del libro cartaceo (mai quello dell'ebook o dell'audiolibro), anno di questa edizione, numero di pagine. Se è un vecchio volume senza ISBN (Oscar Mondadori anni '70, volumi da edicola) indica almeno l'anno se lo trovi, e isbn null.\n` : `3) Non cercare sul web.\n`)
     + `Non inventare: quello che non sai mettilo null.\n`
-    + `Rispondi SOLO con il JSON: {"titolo", "sottotitolo", "autori" (separati da virgola), "editore" (senza la parola Editore), "collana", "numero", "anno", "isbn", "pagine", "lingua" (it, en…), "angoli": [[x,y],[x,y],[x,y],[x,y]]}`;
+    + `Rispondi SOLO con il JSON: {"titolo", "sottotitolo", "autori" (separati da virgola), "editore" (senza la parola Editore), "collana", "numero", "anno", "isbn", "pagine", "lingua" (it, en…), "angoli": [[x,y],[x,y],[x,y],[x,y]], "verso": "alto"|"destra"|"basso"|"sinistra"}`;
   const content = [{ type: "image", source: { type: "base64", media_type: "image/jpeg", data: img } }, { type: "text", text: testo }];
   const r = await chiedi(content, cerca ? 2 : 0, 0);
   if (r.err) return { ok: false, error: r.err };
@@ -205,6 +219,7 @@ async function copertina(b: any) {
   if (Array.isArray(j.angoli) && j.angoli.length === 4 && j.angoli.every((p: any) => Array.isArray(p) && p.length === 2 && p.every((v: any) => Number.isFinite(Number(v))))) {
     angoli = j.angoli.map((p: any) => [Math.max(0, Math.min(W || 1e5, Math.round(Number(p[0])))), Math.max(0, Math.min(H || 1e5, Math.round(Number(p[1]))))]);
   }
+  angoli = nelVersoDiLettura(angoli, String(j.verso || "").toLowerCase().trim(), W, H);
   const isbn = String(j.isbn || "").replace(/[- ]/g, "");
   const libro = {
     titolo: s(j.titolo, 200), sottotitolo: j.sottotitolo ? s(j.sottotitolo, 200) : null, autori: j.autori ? s(j.autori, 200) : null,
@@ -224,11 +239,14 @@ async function prezzi(b: any) {
   if (!titolo && !isbn) return { ok: false, error: "manca il libro" };
   const solo = b.solo_copertina === true;
   const chi = `«${titolo}»${autore ? " di " + autore : ""}${editore ? ", " + editore : ""}${isbn ? ", ISBN " + isbn : ""}`;
+  const carta = `Conta SOLO il libro di carta nuovo in commercio in Italia: mai il prezzo dell'ebook, del Kindle, dell'audiolibro o dell'usato. `
+    + (isbn ? `Attenzione: l'ISBN indicato può essere quello dell'ebook; in quel caso usa l'edizione cartacea dello stesso editore. ` : "")
+    + `Se trovi solo il prezzo dell'ebook metti null.\n`;
   const prompt = solo
-    ? `Trova il prezzo di copertina in euro (prezzo pieno dell'editore, senza sconti) dell'edizione italiana del libro ${chi}. Basta una ricerca.\n`
+    ? `Trova il prezzo di copertina in euro (prezzo pieno dell'editore, senza sconti) dell'edizione italiana di carta del libro ${chi}. Basta una ricerca.\n` + carta
       + `Non inventare: se non lo trovi metti null.\nRispondi SOLO con il JSON: {"copertina": numero o null}`
-    : `Libro: ${chi}.\nTrova il prezzo di OGGI di questa edizione (stesso ISBN se c'è) sui siti italiani di questi negozi: Amazon.it, IBS.it, lafeltrinelli.it, mondadoristore.it. Indica anche il prezzo di copertina (prezzo pieno dell'editore).\n`
-      + `Sii rapido: cerca l'ISBN o il titolo e usa i risultati; apri una pagina solo se il prezzo non si vede.\n`
+    : `Libro: ${chi}.\nTrova il prezzo di OGGI di questa edizione, di carta (stesso ISBN se è quello del cartaceo), sui siti italiani di questi negozi: Amazon.it, IBS.it, lafeltrinelli.it, mondadoristore.it. Indica anche il prezzo di copertina (prezzo pieno dell'editore).\n`
+      + carta + `Sii rapido: cerca l'ISBN o il titolo e usa i risultati; apri una pagina solo se il prezzo non si vede.\n`
       + `Per ogni negozio metti il prezzo in euro della versione cartacea nuova (non usato, non ebook) e l'indirizzo della pagina del libro; se non lo trovi metti prezzo null. Non inventare.\n`
       + `Rispondi SOLO con il JSON: {"copertina": numero o null, "negozi": [{"negozio": "Amazon"|"IBS"|"Feltrinelli"|"Mondadori", "prezzo": numero o null, "url": indirizzo o null}]}`;
   const r = await chiedi(prompt, solo ? 1 : 4, solo ? 0 : 2);

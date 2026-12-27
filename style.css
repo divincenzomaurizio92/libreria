@@ -1264,8 +1264,6 @@ body[data-page="quotes"] .top { display: none; }
 .price-fix p { margin: 0; justify-self: stretch; }
 .price-fix p b { display: block; margin-bottom: 2px; }
 
-.batch-ask .chips { justify-content: center; margin: 4px 0; }
-.batch-ask .hint { margin: 0; text-align: center; }
 
 /* ---------- v101: gira la copertina ---------- */
 #f-cover-rotate:not([hidden]), .batch-turn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
@@ -1306,3 +1304,61 @@ body[data-page="quotes"] .top { display: none; }
 .az button.on { color: var(--accent); }
 @media (min-width: 800px) { .az { right: calc(50% - 388px); } }
 @media (prefers-reduced-motion: reduce) { .az { transition: none; } }
+
+/* ---------- v103: raffica, di chi sono e dove stanno ---------- */
+.assign-row { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px; width: 100%; min-height: 54px; padding: 8px 14px; margin-bottom: 8px; border: 1.5px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--ink); text-align: left; font: 500 15px/1.25 var(--font-body); cursor: pointer; }
+.assign-row span { color: var(--muted); }
+.assign-row b { font-weight: 600; text-align: right; }
+.assign-row i { font-style: normal; font-weight: 600; color: var(--accent); }
+.sheet-body.assign { display: flex; flex-direction: column; padding-top: 0; }
+#assign-body { flex: 1; }
+#assign-step { margin: 0; text-align: right; min-width: 60px; }
+.assign-mode { margin: 14px 0 0; }
+.assign-pick { position: sticky; top: 0; z-index: 3; margin: 0 -16px; padding: 14px 16px 4px; background: var(--bg); }
+.assign-pick .chip { min-height: 46px; font-size: 16px; }
+.assign-pick .hint { margin: 2px 0 8px; }
+.assign-pick .row { margin-bottom: 8px; }
+.own-dot { display: inline-grid; place-items: center; width: 24px; height: 24px; margin-right: 8px; border-radius: 50%; color: #fff; font: 700 13px/1 var(--font-body); font-style: normal; box-shadow: 0 0 0 2px rgba(255, 255, 255, .85); }
+.assign-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px 10px; padding: 6px 0 16px; }
+.as-book { position: relative; padding: 0; border: 0; background: none; color: var(--ink); min-width: 0; -webkit-tap-highlight-color: transparent; }
+.assign-grid.each .as-book { cursor: pointer; }
+.as-book .cover.big { width: 100%; height: auto; aspect-ratio: 2 / 3; }
+.assign-grid.each .as-book:not(.set) .cover { opacity: .5; }
+.as-book:active { transform: scale(.96); }
+.as-tag { position: absolute; left: 0; right: 0; bottom: 6px; display: flex; justify-content: center; }
+.as-tag .own-dot { width: 28px; height: 28px; margin: 0 -3px; font-size: 14px; }
+.as-place { max-width: 94%; padding: 5px 8px; border-radius: 8px; background: rgba(23, 17, 13, .88); color: #FFF3DC; font: 600 12px/1.15 var(--font-body); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.as-none { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: rgba(23, 17, 13, .8); color: #FFF3DC; font: 700 15px/1 var(--font-body); }
+
+/* ---------- v103: mentre leggi ---------- */
+.home-reading-btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; }
+.home-reading-btns .btn { margin: 0; }
+.home-reading-btns .btn svg { width: 18px; height: 18px; }
+.diary-open { margin-top: 14px; }
+.diary-book { display: flex; align-items: center; gap: 14px; margin: 4px 0 14px; }
+.diary-book > .cover.big { width: 54px; height: 81px; flex: none; }
+.diary-book > div:not(.diary-others) { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.diary-book b { font: 600 20px/1.2 var(--font-display); }
+.diary-book span { color: var(--muted); font-size: 15px; }
+.diary-others { display: flex; gap: 6px; }
+.diary-others button { padding: 0; border: 0; background: none; opacity: .65; }
+.diary-others .cover.big { width: 34px; height: 51px; }
+.diary-write { padding: 12px; border-radius: 18px; border: 1.5px solid var(--line); background: var(--surface); }
+.diary-write textarea { font-size: 18px; border: 0; padding: 4px 4px 8px; resize: none; background: none; }
+.diary-tools { display: grid; grid-template-columns: 1fr 92px; gap: 8px; }
+.diary-tools .btn { min-height: 48px; }
+.diary-q { margin: 14px 2px 8px; font-weight: 600; font-size: 15px; }
+.diary-kinds { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.diary-kinds .btn { min-height: 54px; padding: 0 4px; }
+.diary-empty { margin-top: 18px; }
+.diary-row { position: relative; padding: 12px 74px 12px 14px; margin-bottom: 8px; border-radius: 12px; background: var(--accent-soft); }
+.diary-row p { margin: 0 0 4px; line-height: 1.4; }
+.diary-row.quote p { font: italic 600 17px/1.35 var(--font-display); }
+.diary-row span { color: var(--muted); font-size: 13.5px; }
+.diary-row .link-btn { position: absolute; right: 10px; top: 8px; min-height: 40px; }
+.thoughts small { display: block; color: var(--muted); }
+.f-thoughts { margin: 0 0 14px; padding: 12px 14px; border-radius: 12px; background: var(--accent-soft); }
+.f-thoughts ul { margin: 0 0 10px; padding-left: 18px; }
+.f-thoughts li { margin-bottom: 4px; }
+.assign-pick .chip:has(.own-dot) { display: inline-flex; align-items: center; padding-left: 10px; }
+.diary-kinds .btn { font-size: 15px; }

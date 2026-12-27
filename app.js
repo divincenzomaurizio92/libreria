@@ -20,7 +20,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 
 /* Numero di versione: va aumentato a ogni modifica, qui e nei ?v= di index.html,
    così il telefono scarica i file nuovi invece di usare quelli in memoria. */
-const APP_VERSION = 102; // va tenuto uguale al numero in version.json
+const APP_VERSION = 103; // va tenuto uguale al numero in version.json
 
 const STORAGE_KEY = 'libreria.v1';
 const DEFAULT_GENRES = [
@@ -1690,7 +1690,7 @@ function renderHome() {
           <button class="home-reading-title" data-id="${esc(cur.id)}">${esc(cur.title)}</button>
           <p class="hint">${esc(cur.authors || '')}${started ? (cur.authors ? ' · ' : '') + sinceText(started) : ''}</p>
           ${othersOnly ? `<p class="hint home-other">Lo sta leggendo ${esc(openWho.join(' e '))}</p><button class="btn ghost" data-id="${esc(cur.id)}">Apri</button>`
-            : `<button class="btn primary" data-home-done="${esc(cur.id)}">${mineOpen ? 'Ho finito!' : 'Finito! Segna come letto'}</button>`}
+            : `<div class="home-reading-btns"><button class="btn primary" data-home-diary="${esc(cur.id)}">${PEN_ICON}Appunto</button><button class="btn ghost" data-home-done="${esc(cur.id)}">Ho finito!</button></div>`}
         </div>
       </section>`
     : `<section class="home-reading empty-reading"><div class="home-reading-info">
@@ -2188,6 +2188,7 @@ function readsHtml(b) {
       <button class="link-btn" data-act="reads-new">＋ Aggiungi una lettura</button></div>`;
 }
 
+const PEN_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-4.5L16.5 4a2.1 2.1 0 0 1 3 3L8 18.5 4 20z"/></svg>';
 function renderView(b) {
   viewId = b.id;
   tintBook(bookColor(b));
@@ -2225,12 +2226,14 @@ function renderView(b) {
       ${tags.length ? `<div class="hero-tags">${tags.map(([label, go]) => go ? `<button class="tag" data-goto="${esc(go)}">${esc(label)}</button>` : `<span class="tag still">${esc(label)}</span>`).join('')}</div>` : ''}
     </div>
     ${!canRead(b) ? '' : `<div class="seg view-status" role="group" aria-label="Lettura">${Object.keys(STATUS).map((k) => `<button data-status="${k}" class="${b.status === k ? 'on' : ''}" aria-pressed="${b.status === k}">${STATUS[k]}</button>`).join('')}</div>`}
+    ${canRead(b) && b.status === 'reading' ? `<button class="btn primary wide diary-open" data-act="diary">${PEN_ICON}Mentre leggi: frasi e pensieri</button>` : ''}
     ${isLib(b) ? `<p class="banner lib-banner ${libDue(b) ? libDue(b).cls : ''}" style="margin-top:16px">Dalla biblioteca${b.presoIl ? ', preso il ' + esc(itDate(b.presoIl)) : ''}. ${b.restituitoIl ? 'Restituito il ' + esc(itDate(b.restituitoIl)) + '.' : libDue(b) ? esc(libDue(b).label) + (libDue(b).n >= 2 ? '' : '') + '.' : ''}</p>` : ''}
     ${b.loanTo ? `<p class="banner" style="margin-top:16px">In prestito a ${esc(b.loanTo)}${b.loanDate ? ' dal ' + esc(itDate(b.loanDate)) : ''}.</p>` : ''}
     ${b.plot ? `<p class="view-label">Trama</p><p class="plot${b.plot.length > 320 ? ' clamp' : ''}" id="view-plot">${esc(b.plot)}</p>${b.plot.length > 320 ? '<button class="link-btn" data-act="plot">Leggi tutto</button>' : ''}` : ''}
     ${facts.length ? `<dl class="facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>` : ''}
     ${b.notes ? `<p class="view-label">Commento e note</p><p class="view-comment">${esc(b.notes)}</p>` : ''}
     ${readsHtml(b)}
+    ${thoughtsHtml(b)}
     ${quotesHtml(b)}
     ${links.length ? pricesHtml(b, isOwned(b) ? 'Prezzi nei negozi' : 'Dove comprarlo') : ''}
     ${b.list && claims[b.id] ? `<p class="view-claim">🎁 ${claimName(b.id) ? `Lo prende <strong>${esc(claimName(b.id))}</strong>` : 'Qualcuno ha già preso questo libro'}, dal link della lista.
@@ -2327,6 +2330,78 @@ function addQuote(b, text, page, note) {
   b.quotes = [...quotesOf(b), { id: newId(), text, page: String(page || '').trim(), note: String(note || '').trim(), who: meNow(), at: Date.now() }];
   b.updatedAt = Date.now();
   saveState();
+}
+
+/* ---------- «Mentre leggi» (v103) ----------
+   Un foglio solo per chi ha il libro in mano: si scrive (o si detta, o si fotografa la pagina) e poi si tocca che cos'è:
+   una frase, un pensiero, un personaggio. Il tocco salva. Tutto finisce nella scheda del libro:
+   frasi → citazioni; personaggi → «Personaggi»; pensieri → b.pensieri = [{ id, text, page, who, at }],
+   che a fine libro si ritrovano accanto a «Cosa mi è rimasto». */
+let diaryId = '';
+const thoughtsOf = (b) => (Array.isArray(b.pensieri) ? b.pensieri : []);
+const peopleOf = (b) => String(b.personaggi || '').split(',').map((x) => x.trim()).filter(Boolean);
+function openDiary(b) {
+  if (!b) { const L = readingNow(); b = L[0]; }
+  if (!b) return toast('Nessun libro in corso: segnane uno «In corso» e qui raccogli frasi e pensieri.');
+  diaryId = b.id;
+  $('diary-text').value = '';
+  $('diary-page').value = '';
+  renderDiary();
+  show('diary');
+  $('diary-body').scrollTop = 0;
+}
+function renderDiary() {
+  const b = state.books.find((x) => x.id === diaryId);
+  if (!b) return hide('diary');
+  const others = readingNow().filter((x) => x.id !== b.id).slice(0, 5);
+  $('diary-book').innerHTML = `${coverHtml(b, true)}<div><b>${esc(b.title || 'Senza titolo')}</b><span>${esc(firstAuthor(b.authors) || '')}</span></div>
+    ${others.length ? `<div class="diary-others">${others.map((x) => `<button type="button" data-diary-book="${esc(x.id)}" aria-label="Passa a ${esc(x.title)}">${coverHtml(x, true)}</button>`).join('')}</div>` : ''}`;
+  const day = today(), isToday = (at) => at && new Date(at).toDateString() === new Date(day + 'T12:00:00').toDateString();
+  const rows = [...quotesOf(b).map((q) => ({ k: 'quote', id: q.id, at: q.at || 0, t: '«' + q.text.replace(/^[«"“]+|[»"”]+$/g, '') + '»', page: q.page, who: q.who })),
+    ...thoughtsOf(b).map((p) => ({ k: 'think', id: p.id, at: p.at || 0, t: p.text, page: p.page, who: p.who }))].sort((x, y) => y.at - x.at);
+  const ppl = peopleOf(b);
+  $('diary-list').innerHTML = `${ppl.length ? `<p class="view-label">Personaggi · ${ppl.length}</p><div class="chips">${ppl.map((p, i) => `<button type="button" class="chip" data-diary-del="who" data-k="${i}" aria-label="Togli ${esc(p)}">${esc(p)} <small>✕</small></button>`).join('')}</div>` : ''}
+    ${rows.length ? `<p class="view-label">Raccolto finora · ${rows.length}</p>${rows.map((r) => `<div class="diary-row ${r.k}"><p>${esc(r.t)}</p><span>${esc([r.k === 'quote' ? 'Frase' : 'Pensiero', r.page ? 'p. ' + r.page : '', r.who || '', isToday(r.at) ? 'oggi' : quoteDay(r.at)].filter(Boolean).join(' · '))}</span><button type="button" class="link-btn" data-diary-del="${r.k}" data-k="${esc(r.id)}" aria-label="Elimina">Elimina</button></div>`).join('')}`
+    : ppl.length ? '' : '<p class="hint diary-empty">Qui trovi tutto quello che raccogli durante la lettura. A libro finito ti serve per la recensione e per il post.</p>'}`;
+}
+function diaryAdd(kind) {
+  const b = state.books.find((x) => x.id === diaryId), text = $('diary-text').value.trim(), page = $('diary-page').value.trim();
+  if (!b) return;
+  if (!text) { $('diary-text').focus(); return toast(kind === 'who' ? 'Scrivi il nome del personaggio.' : 'Scrivi o detta qualcosa, poi tocca che cos\'è.'); }
+  if (kind === 'quote') addQuote(b, text, page, '');
+  else if (kind === 'think') b.pensieri = [...thoughtsOf(b), { id: newId(), text, page, who: meNow(), at: Date.now() }];
+  else {
+    const L = peopleOf(b);
+    const fresh = text.split(/[,\n;]+/).map((x) => x.trim()).filter((x) => x && !L.some((y) => norm(y) === norm(x)));
+    if (!fresh.length) return toast('C\'è già tra i personaggi.');
+    b.personaggi = [...L, ...fresh].join(', ');
+  }
+  b.updatedAt = Date.now();
+  // Il testo si toglie solo se il telefono l'ha davvero salvato.
+  saveStateAsync().then((ok) => {
+    if (!ok) return toast('NON salvato: il testo è ancora qui. Riprova.');
+    if ($('diary-text').value.trim() === text) $('diary-text').value = '';
+    renderDiary(); renderList();
+    if (!$('view').hidden && viewId === b.id) renderView(b);
+    toast(kind === 'quote' ? 'Frase salvata' : kind === 'think' ? 'Pensiero salvato' : 'Personaggio aggiunto');
+  });
+}
+function thoughtsHtml(b) {
+  const L = [...thoughtsOf(b)].sort((x, y) => (y.at || 0) - (x.at || 0));
+  if (!L.length) return '';
+  return `<p class="view-label">Pensieri durante la lettura · ${L.length}</p><ul class="reads thoughts">${L.map((p) => `<li>${esc(p.text)}<small>${esc(quoteMeta(p))}</small></li>`).join('')}</ul>`;
+}
+/* Si arriva qui anche da un collegamento: #leggi=<id del libro>, #biblioteca, #libro=<id>, #frase. */
+function followLink() {
+  const m = location.hash.match(/^#(leggi|libro|biblioteca|frase)(?:=(.+))?$/);
+  if (!m) return;
+  try { history.replaceState(history.state, '', location.pathname + location.search); } catch (e) { /* niente */ }
+  const b = m[2] && state.books.find((x) => x.id === decodeURIComponent(m[2]));
+  if (!$('book').hidden) return; // si sta compilando una scheda: non si copre
+  if (m[1] === 'leggi') { goHome(); openDiary(b && canRead(b) ? b : null); }
+  else if (m[1] === 'libro') { goHome(); if (b) openView(b); }
+  else if (m[1] === 'biblioteca') { backTo = null; viewMode = 'lib'; if (viewKind === 'shelf') viewKind = 'grid'; renderList(); window.scrollTo(0, 0); }
+  else goHome();
 }
 
 /* ---------- Cartolina della citazione (v81) ----------
@@ -2926,6 +3001,9 @@ function openBook(book, opts = {}) {
   $('f-presoIl').value = book.presoIl || (current.lib ? today() : '');
   $('f-scadenza').value = book.scadenza || (current.lib ? addDays(book.presoIl || today(), LIB_DAYS) : '');
   $('f-restituitoIl').value = book.restituitoIl || '';
+  const th = thoughtsOf(book);
+  $('f-thoughts').hidden = !th.length;
+  $('f-thoughts').innerHTML = th.length ? `<p class="hint">I tuoi pensieri mentre leggevi</p><ul>${th.map((p) => `<li>${esc(p.text)}</li>`).join('')}</ul><button type="button" class="btn ghost" data-use-thoughts>Mettili in «Cosa mi è rimasto»</button>` : '';
   renderFormLists();
   renderFormCover();
   renderFormGenres();
@@ -3835,10 +3913,8 @@ function renderBatch() {
     : books.length ? 'Tutti completi. Tocca un libro se vuoi controllarlo.' : 'Nessun libro in questa raffica.';
   $('batch-retry').hidden = !offline || wait > 0;
   const all = (test) => books.length > 0 && books.every(test);
-  $('batch-owners').innerHTML = state.owners.map((o) => `<button type="button" class="chip${all((b) => ownersOf(b).includes(o)) ? ' on' : ''}" data-owner="${esc(o)}">${esc(o)}</button>`).join('');
-  $('batch-places').innerHTML = state.places.length
-    ? state.places.map((p) => `<button type="button" class="chip${all((b) => b.shelf === p) ? ' on' : ''}" data-place="${esc(p)}">${esc(p)}</button>`).join('')
-    : '<p class="hint">Nessun mobile ancora: si creano dalle Impostazioni o dalla scheda di un libro.</p>';
+  $('batch-owners-now').textContent = assignCount('owners');
+  $('batch-places-now').textContent = assignCount('place');
   $('batch-status').innerHTML = Object.keys(STATUS).filter((k) => k !== 'reading').map((k) => `<button type="button" data-status="${k}" class="${all((b) => b.status === k) ? 'on' : ''}">${STATUS[k]}</button>`).join('');
   $('batch-apply').hidden = !books.length;
   $('batch').classList.toggle('is-lib', books.some(isLib)); // i libri della biblioteca non hanno né proprietario né mobile
@@ -3847,6 +3923,7 @@ function renderBatch() {
     ? bookRowHtml(it.state === 'ok' ? b : { ...b, title: b.title || (it.state === 'code' ? 'Codice da edicola o interno: scrivi il titolo' : it.state === 'failed' ? 'Non cercato: mancava la connessione' : 'Non trovato nei cataloghi'), authors: b.authors || (it.code ? 'Codice ' + it.code : 'ISBN ' + it.isbn) }, `data-id="${esc(b.id)}"`)
       + (canRotate(b.cover) ? `<button type="button" class="btn ghost batch-turn" data-turn="${esc(b.id)}" aria-label="Gira la copertina di ${esc(b.title || 'questo libro')}">${TURN_ICON}Gira la copertina</button>` : '')
     : `<div class="book"><div class="cover">…</div><span class="book-info"><span class="book-title">Sto cercando…</span><span class="book-author">ISBN ${esc(it.isbn)}</span></span></div>`)).join('');
+  if (asg && !$('assign').hidden && !asg.adding) renderAssign(); // le copertine arrivano mentre si sceglie
 }
 
 /* ================= IMPORTA DA ALTRE APP =================
@@ -4055,42 +4132,106 @@ function openBatch() {
   askBatchOwners();
 }
 
-/* (v100) Finita la raffica si chiede una volta sola di chi sono i libri, e vale per tutti quelli appena presi.
-   Non si chiede per i libri della biblioteca né per quelli che hanno già un proprietario; vale anche per
-   quelli ancora in ricerca, che lo ricevono appena trovati. */
+/* (v103) Finita la raffica, due domande leggere: di chi sono i libri e dove stanno.
+   «Tutti uguali»: un tocco vale per tutti. «Libro per libro»: si sceglie un nome (o un mobile) e si toccano le
+   copertine a cui darlo. Si parte sempre dalla scelta dell'ultima volta. Non si chiede per i libri della biblioteca,
+   per i desideri né per quelli che hanno già la risposta; quelli ancora in ricerca la ricevono appena trovati. */
+const ASSIGN = {
+  owners: { title: 'Di chi sono?', one: 'Di chi è?', last: 'libreria.lastOwners', has: (b) => ownersOf(b).length > 0, get: (b) => ownersOf(b), values: () => state.owners },
+  place: { title: 'Dove stanno?', one: 'Dove sta?', last: 'libreria.lastPlace', has: (b) => Boolean(b.shelf), get: (b) => (b.shelf ? [b.shelf] : []), values: () => state.places },
+};
+const eList = (v) => (v.length > 1 ? v.slice(0, -1).join(', ') + ' e ' + v[v.length - 1] : v[0] || '');
+let asg = null; // { steps, at, kind, items, val: Map(voce → valori), start: Map, each, brush, adding }
+const batchEligible = () => batchBooks().filter(([it, b]) => (b ? !isLib(b) && !b.list : !it.lib));
 function askBatchOwners() {
-  if (!state.owners.length || document.querySelector('.batch-ask')) return;
-  const todo = batchBooks().filter(([it, b]) => !it.asked && (b ? !isLib(b) && !b.list && !ownersOf(b).length : !it.lib));
-  if (!todo.length) return;
-  const picked = new Set();
-  const wrap = document.createElement('div');
-  wrap.className = 'pick-list batch-ask';
-  const n = todo.length;
-  wrap.innerHTML = `<div class="pick-list-card" role="dialog" aria-label="Di chi sono?"><p>${n === 1 ? 'Di chi è il libro che hai appena preso?' : 'Di chi sono i ' + n + ' libri che hai appena preso?'}</p>
-    <div class="chips">${state.owners.map((o) => `<button type="button" class="chip" data-o="${esc(o)}" aria-pressed="false">${esc(o)}</button>`).join('')}</div>
-    <p class="hint">${n === 1 ? 'Se è di più persone, toccale tutte.' : 'Vale per tutta la raffica. Se sono di più persone, toccale tutte.'}</p>
-    <button type="button" class="btn primary wide batch-ask-ok" disabled>Conferma</button>
-    <button type="button" class="btn wide batch-ask-no">Decido dopo</button></div>`;
-  const done = () => { for (const [it] of todo) it.asked = true; wrap.remove(); };
-  wrap.addEventListener('click', (e) => {
-    const c = e.target.closest('[data-o]');
-    if (c) {
-      const o = c.dataset.o, on = !picked.has(o);
-      if (on) picked.add(o); else picked.delete(o);
-      c.classList.toggle('on', on); c.setAttribute('aria-pressed', String(on));
-      wrap.querySelector('.batch-ask-ok').disabled = !picked.size;
-      return;
-    }
-    if (e.target.closest('.batch-ask-no')) { done(); return; }
-    if (e.target.closest('.batch-ask-ok') && picked.size) {
-      const who = state.owners.filter((o) => picked.has(o));
-      done();
-      batchApply((b) => { b.owners = [...who]; delete b.owner; }, new Set(todo.map(([it]) => it)));
-      toast((n === 1 ? '1 libro segnato' : n + ' libri segnati') + ' come di ' + who.join(' e '));
-    }
-  });
-  document.body.appendChild(wrap);
+  const steps = [];
+  for (const kind of ['owners', 'place']) {
+    if (kind === 'owners' && !state.owners.length) continue;
+    const items = batchEligible().filter(([it, b]) => !(it.asked && it.asked[kind]) && !(b && ASSIGN[kind].has(b))).map(([it]) => it);
+    if (items.length) steps.push({ kind, items });
+  }
+  if (steps.length) openAssign(steps, true);
 }
+function openAssign(steps, fresh) {
+  asg = { steps, at: 0, fresh };
+  assignStep();
+  show('assign');
+}
+function assignStep() {
+  const s = asg.steps[asg.at], K = ASSIGN[s.kind];
+  const known = new Map(batchBooks().map(([it, b]) => [it, b ? K.get(b) : (it.given && it.given[s.kind]) || []]));
+  let last = [];
+  try { last = JSON.parse(pref(K.last, '[]')).filter((v) => K.values().includes(v)); } catch (e) { last = []; }
+  const first = known.get(s.items[0]) || [];
+  const same = s.items.every((it) => String(known.get(it) || []) === String(first));
+  const base = asg.fresh ? last : same ? first : [];
+  Object.assign(asg, { kind: s.kind, items: s.items, start: new Map(s.items.map((it) => [it, known.get(it) || []])), each: !asg.fresh && !same, adding: false, usedLast: asg.fresh && last.length > 0 });
+  asg.val = new Map(s.items.map((it) => [it, asg.fresh ? [...base] : [...(known.get(it) || [])]]));
+  asg.brush = [...base];
+  renderAssign();
+  $('assign-body').parentNode.scrollTop = 0;
+}
+const ownerInk = (o) => ['#A8392D', '#2C6FB0', '#4F8A45', '#8A5AB8', '#B5701A'][Math.max(0, state.owners.indexOf(o)) % 5];
+function renderAssign() {
+  if (!asg) return;
+  const K = ASSIGN[asg.kind], n = asg.items.length, own = asg.kind === 'owners';
+  $('assign-title').textContent = n === 1 ? K.one : K.title;
+  $('assign-step').textContent = asg.steps.length > 1 ? (asg.at + 1) + ' di ' + asg.steps.length : '';
+  $('assign-skip').textContent = asg.fresh ? 'Salta' : 'Annulla';
+  const vals = K.values(), books = new Map(batchBooks());
+  const all = own && asg.each && vals.length > 1 ? [...vals] : null;
+  const isOn = (v) => asg.brush.includes(v) && !(all && asg.brush.length === all.length);
+  const left = asg.items.filter((it) => !asg.val.get(it).length).length;
+  const hint = !vals.length ? 'Non c\'è ancora nessun mobile: aggiungi il primo, oppure salta.'
+    : asg.each ? (asg.brush.length ? 'Tocca i libri ' + (own ? 'di ' : 'che stanno in: ') + eList(asg.brush) + '. Un secondo tocco lo toglie.' : 'Scegli ' + (own ? 'un nome' : 'un mobile') + ', poi tocca i suoi libri.')
+    : asg.usedLast && asg.brush.length ? 'Come l\'ultima volta. Se va bene, vai avanti.' : own ? 'Vale per tutti. Se sono di più persone, toccale tutte.' : 'Vale per tutti.';
+  $('assign-body').innerHTML = `${n > 1 ? `<div class="seg assign-mode"><button type="button" data-each="" class="${asg.each ? '' : 'on'}" aria-pressed="${!asg.each}">Tutti uguali</button><button type="button" data-each="1" class="${asg.each ? 'on' : ''}" aria-pressed="${asg.each}">Libro per libro</button></div>` : ''}
+    <div class="assign-pick"><div class="chips">${vals.map((v, i) => `<button type="button" class="chip${isOn(v) ? ' on' : ''}" data-val="${i}" aria-pressed="${isOn(v)}">${own ? `<i class="own-dot" style="background:${ownerInk(v)}">${esc(v.charAt(0).toUpperCase())}</i>` : ''}${esc(v)}</button>`).join('')}
+      ${all ? `<button type="button" class="chip${asg.brush.length === all.length ? ' on' : ''}" data-val="all">${all.length === 2 ? 'Tutti e due' : 'Di tutti'}</button>` : ''}
+      ${own ? '' : '<button type="button" class="chip more-chip" data-new-place>+ Nuovo</button>'}</div>
+      ${asg.adding ? '<div class="row"><input id="assign-new" type="text" placeholder="Es. Libreria soggiorno" aria-label="Nuovo mobile"><button type="button" class="btn ghost" data-add-place>Aggiungi</button></div>' : ''}
+      <p class="hint">${esc(hint)}</p></div>
+    <div class="assign-grid${asg.each ? ' each' : ''}">${asg.items.map((it, i) => {
+      const b = books.get(it), v = asg.val.get(it), t = b && b.title ? b.title : 'Libro in ricerca';
+      const tag = !v.length ? (asg.each ? '<span class="as-none">?</span>' : '') : own ? v.map((o) => `<i class="own-dot" style="background:${ownerInk(o)}">${esc(o.charAt(0).toUpperCase())}</i>`).join('') : `<span class="as-place">${esc(v[0])}</span>`;
+      return `<button type="button" class="as-book${v.length ? ' set' : ''}" data-as="${i}"${asg.each ? '' : ' disabled'} aria-label="${esc(t + ': ' + (eList(v) || 'da scegliere'))}">${b ? coverHtml(b, true) : '<span class="cover big">…</span>'}<span class="as-tag">${tag}</span></button>`;
+    }).join('')}</div>`;
+  $('assign-ok').textContent = (asg.at < asg.steps.length - 1 ? 'Avanti' : 'Fatto') + (asg.each && left ? (left === 1 ? ' · ne manca 1' : ' · ne mancano ' + left) : '');
+  $('assign-ok').disabled = asg.fresh && left === n;
+}
+function assignNext(save) {
+  const { kind, items, val, start } = asg, K = ASSIGN[kind];
+  if (save) {
+    const groups = new Map();
+    for (const it of items) {
+      const v = K.values().filter((x) => val.get(it).includes(x)), key = JSON.stringify(v);
+      if (key === JSON.stringify(start.get(it))) continue;
+      if (!groups.has(key)) groups.set(key, { v, set: new Set() });
+      groups.get(key).set.add(it);
+      it.given = { ...it.given, [kind]: v };
+    }
+    for (const { v, set } of groups.values()) {
+      batchApply(kind === 'owners' ? (b) => { b.owners = [...v]; delete b.owner; }
+        : (b) => { const p = v[0] || ''; if (b.shelf !== p) b.shelfRow = ''; b.shelf = p; }, set);
+    }
+    // La scelta più usata diventa quella proposta la prossima volta.
+    const top = [...groups.values()].filter((g) => g.v.length).sort((x, y) => y.set.size - x.set.size)[0];
+    if (top) setPref(K.last, JSON.stringify(top.v));
+  }
+  for (const it of items) it.asked = { ...it.asked, [kind]: true };
+  if (asg.at < asg.steps.length - 1) { asg.at++; assignStep(); return; }
+  asg = null;
+  hide('assign');
+  renderBatch();
+}
+const assignCount = (kind) => {
+  const m = new Map(); let none = 0;
+  for (const [it, b] of batchEligible()) {
+    const v = b ? ASSIGN[kind].get(b) : (it.given && it.given[kind]) || [];
+    if (!v.length) none++; else { const k = eList(v); m.set(k, (m.get(k) || 0) + 1); }
+  }
+  return [...m].sort((x, y) => y[1] - x[1]).map(([k, n]) => (m.size === 1 && !none ? k : k + ' ' + n)).concat(none && m.size ? ['da scegliere ' + none] : none ? ['Da scegliere'] : []).join(' · ');
+};
 
 function closeBatch() {
   hide('batch');
@@ -4557,7 +4698,7 @@ function hide(id) { $(id).hidden = true; scheduleBackSync(); }
    Il gesto o il tasto indietro chiude prima ciò che è aperto sopra l'elenco (anteprima, scheda,
    modulo, scanner…), poi l'elenco filtrato da un'etichetta, e solo alla fine esce dall'app.
    Si ottiene tenendo nella cronologia del browser una voce "di guardia" finché qualcosa è aperto. */
-const LAYERS = ['qcard', 'qphoto', 'sugg', 'pick', 'review', 'bulk', 'book', 'view', 'import', 'year', 'settings', 'manual', 'scanner', 'batch', 'arrange', 'filter-sheet'];
+const LAYERS = ['qcard', 'qphoto', 'sugg', 'pick', 'review', 'diary', 'bulk', 'book', 'view', 'import', 'year', 'settings', 'manual', 'scanner', 'assign', 'batch', 'arrange', 'filter-sheet'];
 let backGuard = false;
 let backPending = false;
 let backQueued = false;
@@ -4582,13 +4723,13 @@ function goHome() {
 }
 
 function closeLayer(layer) {
-  const ask = document.querySelector('.batch-ask');
-  if (ask) { ask.querySelector('.batch-ask-no').click(); return; }
   if (layer === 'peek') closePeek();
   else if (layer === 'scanner') closeScanner();
   else if (layer === 'filtered') $('btn-back').click();
   else if (layer === 'home') goHome();
   else if (layer === 'book') closeBookForm();
+  else if (layer === 'assign') assignNext(false);
+  else if (layer === 'diary') $('diary-close').click();
   else if (layer === 'ratequeue') { clearTimeout(rq.timer); hide('ratequeue'); renderList(); }
   else hide(layer);
 }
@@ -4737,6 +4878,37 @@ async function init() {
     e.target.value = '';
     if (b) startQuotePhoto(b, f);
   });
+  $('diary-close').addEventListener('click', () => {
+    if ($('diary-text').value.trim() && !confirm('Quello che hai scritto non è ancora salvato: prima tocca Frase, Pensiero o Personaggio. Chiudo lo stesso?')) return;
+    hide('diary');
+  });
+  $('diary-photo').addEventListener('change', (e) => {
+    const f = e.target.files && e.target.files[0], b = state.books.find((x) => x.id === diaryId);
+    e.target.value = '';
+    if (f && b) startQuotePhoto(b, f);
+  });
+  $('diary').addEventListener('click', (e) => {
+    const k = e.target.closest('[data-diary-add]');
+    if (k) return diaryAdd(k.dataset.diaryAdd);
+    const o = e.target.closest('[data-diary-book]');
+    if (o) { diaryId = o.dataset.diaryBook; return renderDiary(); }
+    const d = e.target.closest('[data-diary-del]'), b = state.books.find((x) => x.id === diaryId);
+    if (!d || !b) return;
+    const was = { quotes: b.quotes, pensieri: b.pensieri, personaggi: b.personaggi };
+    if (d.dataset.diaryDel === 'quote') b.quotes = quotesOf(b).filter((q) => q.id !== d.dataset.k);
+    else if (d.dataset.diaryDel === 'think') b.pensieri = thoughtsOf(b).filter((q) => q.id !== d.dataset.k);
+    else b.personaggi = peopleOf(b).filter((x, i) => i !== Number(d.dataset.k)).join(', ');
+    const done = () => { b.updatedAt = Date.now(); saveState(); renderDiary(); renderList(); if (!$('view').hidden && viewId === b.id) renderView(b); };
+    done();
+    toast('Tolto.', 'Annulla', () => { Object.assign(b, was); done(); });
+  });
+  $('f-thoughts').addEventListener('click', (e) => {
+    if (!e.target.closest('[data-use-thoughts]')) return;
+    const t = thoughtsOf(current.book).map((p) => p.text).join('\n'), box = $('f-parere');
+    if (!box.value.includes(t)) box.value = (box.value.trim() ? box.value.trim() + '\n' : '') + t;
+    box.focus();
+  });
+  window.addEventListener('hashchange', followLink);
   $('qphoto-close').addEventListener('click', () => hide('qphoto'));
   $('qcard-close').addEventListener('click', () => hide('qcard'));
   $('qcard').addEventListener('click', (e) => {
@@ -4754,13 +4926,14 @@ async function init() {
     $('qphoto-text').value = qpText();
     renderQuotePhoto();
   });
-  $('qphoto-retry').addEventListener('click', () => { hide('qphoto'); const inp = $('quote-photo'); if (inp) inp.click(); });
+  $('qphoto-retry').addEventListener('click', () => { hide('qphoto'); const inp = $('diary').hidden ? $('quote-photo') : $('diary-photo'); if (inp) inp.click(); });
   $('qphoto-save').addEventListener('click', () => {
     const b = state.books.find((x) => x.id === qp.bookId);
     const text = $('qphoto-text').value.trim();
     if (!b || !text) return;
     addQuote(b, text, $('qphoto-pagenum').value, '');
     hide('qphoto');
+    if (!$('diary').hidden) renderDiary();
     if (viewId === b.id) renderView(b);
     renderList();
     toast('Citazione salvata.');
@@ -4786,6 +4959,8 @@ async function init() {
   $('list').addEventListener('click', (e) => {
     const h = e.target.closest('[data-home]');
     if (h) { e.stopImmediatePropagation(); homeAction(h.dataset.home); return; }
+    const dy = e.target.closest('[data-home-diary]');
+    if (dy) { e.stopImmediatePropagation(); openDiary(state.books.find((x) => x.id === dy.dataset.homeDiary)); return; }
     const d = e.target.closest('[data-home-done]');
     if (d) {
       e.stopImmediatePropagation();
@@ -4960,6 +5135,7 @@ async function init() {
     const btn = e.target.closest('[data-act]');
     const b = btn && state.books.find((x) => x.id === viewId);
     if (!b) return;
+    if (btn.dataset.act === 'diary') return openDiary(b);
     if (btn.dataset.act.startsWith('quote-')) {
       const act = btn.dataset.act;
       if (act === 'quote-add') { quoteOpen = true; quoteEditId = ''; renderView(b); setTimeout(() => $('quote-text').focus(), 30); return; }
@@ -5292,17 +5468,51 @@ async function init() {
     renderBatch();
     runBatch();
   });
-  $('batch-owners').addEventListener('click', (e) => {
-    const chip = e.target.closest('[data-owner]');
-    if (!chip) return;
-    const o = chip.dataset.owner, off = chip.classList.contains('on');
-    batchApply((b) => { const set = new Set(ownersOf(b)); if (off) set.delete(o); else set.add(o); b.owners = state.owners.filter((x) => set.has(x)); delete b.owner; });
+  $('batch-apply').addEventListener('click', (e) => {
+    const k = e.target.closest('[data-assign]');
+    if (k) openAssign([{ kind: k.dataset.assign, items: batchEligible().map(([it]) => it) }], false);
   });
-  $('batch-places').addEventListener('click', (e) => {
-    const chip = e.target.closest('[data-place]');
-    if (!chip) return;
-    const p = chip.classList.contains('on') ? '' : chip.dataset.place;
-    batchApply((b) => { b.shelf = p; if (!p) b.shelfRow = ''; });
+  $('assign-skip').addEventListener('click', () => assignNext(false));
+  $('assign-ok').addEventListener('click', () => assignNext(true));
+  const newPlace = () => {
+    const p = addPlace($('assign-new').value);
+    if (!p) return;
+    asg.adding = false; asg.brush = [p]; asg.usedLast = false;
+    if (!asg.each) for (const it of asg.items) asg.val.set(it, [p]);
+    renderAssign();
+  };
+  $('assign-body').addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.id === 'assign-new') { e.preventDefault(); newPlace(); } });
+  $('assign-body').addEventListener('click', (e) => {
+    const m = e.target.closest('[data-each]');
+    if (m) {
+      const each = Boolean(m.dataset.each);
+      if (each === asg.each) return;
+      asg.each = each;
+      if (!each) for (const it of asg.items) asg.val.set(it, [...asg.brush]); // di nuovo tutti uguali
+      return renderAssign();
+    }
+    if (e.target.closest('[data-new-place]')) { asg.adding = !asg.adding; renderAssign(); if (asg.adding) $('assign-new').focus(); return; }
+    if (e.target.closest('[data-add-place]')) return newPlace();
+    const c = e.target.closest('[data-val]');
+    if (c) {
+      const vals = ASSIGN[asg.kind].values(), v = c.dataset.val === 'all' ? [...vals] : [vals[Number(c.dataset.val)]];
+      const on = String(asg.brush) === String(v);
+      if (asg.each) asg.brush = v;
+      else if (asg.kind === 'owners' && !asg.usedLast) asg.brush = vals.filter((x) => (x === v[0] ? !asg.brush.includes(x) : asg.brush.includes(x)));
+      else asg.brush = on ? [] : v;
+      asg.usedLast = false;
+      if (!asg.each) for (const it of asg.items) asg.val.set(it, [...asg.brush]);
+      return renderAssign();
+    }
+    const t = e.target.closest('[data-as]');
+    if (t && asg.each) {
+      if (!asg.brush.length) return toast(asg.kind === 'owners' ? 'Prima scegli un nome in alto.' : 'Prima scegli un mobile in alto.');
+      const it = asg.items[Number(t.dataset.as)];
+      asg.val.set(it, String(asg.val.get(it)) === String(asg.brush) ? [] : [...asg.brush]);
+      const box = $('assign-body').parentNode, y = box.scrollTop;
+      renderAssign();
+      box.scrollTop = y;
+    }
   });
   $('batch-status').addEventListener('click', (e) => {
     const btn = e.target.closest('[data-status]');
@@ -5687,6 +5897,7 @@ async function init() {
 
   // Se l'app va in secondo piano, la fotocamera si spegne.
   document.addEventListener('visibilitychange', () => { if (document.hidden && scan.stream) closeScanner(); });
+  followLink();
 }
 
 function openManualForCode(code) {

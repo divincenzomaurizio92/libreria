@@ -8,15 +8,15 @@
 <script>document.documentElement.dataset.theme = 'night';</script>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Libreria">
-<link rel="manifest" href="manifest.webmanifest?v=102">
-<link rel="icon" href="icons/icon.svg?v=102" type="image/svg+xml">
-<link rel="apple-touch-icon" href="icons/icon-180.png?v=102">
+<link rel="manifest" href="manifest.webmanifest?v=103">
+<link rel="icon" href="icons/icon.svg?v=103" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-180.png?v=103">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="mobile-web-app-capable" content="yes">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;1,9..144,400;1,9..144,500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=102">
+<link rel="stylesheet" href="style.css?v=103">
 </head>
 <body>
 <div class="save-warning" id="save-warning" role="alert" hidden>⚠ Le ultime modifiche non sono salvate sul telefono. Scarica un backup dalle Impostazioni.</div>
@@ -134,16 +134,26 @@
     <p class="hint" id="batch-info"></p>
     <button class="btn ghost wide" id="batch-retry" hidden>Riprova quelli non cercati</button>
     <div id="batch-apply">
-      <h3>Vale per tutti questi libri</h3>
-      <p class="view-label lib-no">Di chi sono</p>
-      <div class="chips lib-no" id="batch-owners"></div>
-      <p class="view-label lib-no">Dove stanno</p>
-      <div class="chips lib-no" id="batch-places"></div>
-      <p class="view-label">Lettura</p>
+      <button type="button" class="assign-row lib-no" data-assign="owners"><span>Di chi sono</span><b id="batch-owners-now"></b><i>Cambia</i></button>
+      <button type="button" class="assign-row lib-no" data-assign="place"><span>Dove stanno</span><b id="batch-places-now"></b><i>Cambia</i></button>
+      <p class="view-label">Lettura, per tutti</p>
       <div class="seg" id="batch-status"></div>
     </div>
     <h3>I libri</h3>
     <div id="batch-list" class="rows-in"></div>
+  </div>
+</section>
+
+<!-- ============ RAFFICA: DI CHI SONO, DOVE STANNO (v103) ============ -->
+<section class="sheet" id="assign" hidden aria-labelledby="assign-title">
+  <div class="sheet-head">
+    <button class="btn ghost" id="assign-skip">Salta</button>
+    <h2 id="assign-title">Di chi sono?</h2>
+    <span class="hint" id="assign-step"></span>
+  </div>
+  <div class="sheet-body has-foot assign">
+    <div id="assign-body"></div>
+    <div class="sheet-foot"><button class="btn primary wide" id="assign-ok">Avanti</button></div>
   </div>
 </section>
 
@@ -335,6 +345,7 @@
     <fieldset class="field post-read" id="f-post-read">
       <legend>La mia lettura per il post</legend>
       <p class="hint">Per dettare a voce tocca il microfono della tastiera.</p>
+      <div class="f-thoughts" id="f-thoughts" hidden></div>
       <label for="f-parere">Cosa mi è rimasto</label>
       <textarea id="f-parere" rows="3" placeholder="Due o quattro frasi"></textarea>
       <label for="f-consiglio">A chi lo consiglio, e a chi no</label>
@@ -623,7 +634,7 @@
 <div class="toast" id="toast" hidden role="status"></div>
 <div class="update-bar" id="update-bar" hidden role="status"><span>C'è una versione nuova dell'app</span><button class="btn primary" id="update-go">Aggiorna</button></div>
 
-<script src="vendor/zxing.min.js?v=102"></script>
+<script src="vendor/zxing.min.js?v=103"></script>
 <!-- ============ CARTOLINA DELLA CITAZIONE ============ -->
 <section class="sheet" id="qcard" hidden aria-label="Cartolina della citazione">
   <div class="sheet-head">
@@ -642,6 +653,32 @@
   <div class="qcard-bar">
     <button class="btn ghost" id="qcard-save">Salva</button>
     <button class="btn primary" id="qcard-share">Condividi</button>
+  </div>
+</section>
+
+<!-- ============ MENTRE LEGGI (v103) ============ -->
+<section class="sheet" id="diary" hidden aria-label="Mentre leggi">
+  <div class="sheet-head">
+    <button class="btn ghost" id="diary-close">Chiudi</button>
+    <h2>Mentre leggi</h2>
+    <span></span>
+  </div>
+  <div class="sheet-body" id="diary-body">
+    <div class="diary-book" id="diary-book"></div>
+    <div class="diary-write">
+      <textarea id="diary-text" rows="4" placeholder="Scrivi, o detta con il microfono della tastiera" aria-label="Scrivi una frase, un pensiero o un personaggio"></textarea>
+      <div class="diary-tools">
+        <label class="btn ghost quote-photo-btn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>Fotografa la frase<input type="file" id="diary-photo" accept="image/*" capture="environment" hidden></label>
+        <input id="diary-page" type="text" inputmode="numeric" placeholder="Pagina" aria-label="Pagina, facoltativa">
+      </div>
+      <p class="diary-q">Che cos'è? Un tocco e si salva.</p>
+      <div class="diary-kinds">
+        <button type="button" class="btn primary" data-diary-add="quote">Frase</button>
+        <button type="button" class="btn primary" data-diary-add="think">Pensiero</button>
+        <button type="button" class="btn primary" data-diary-add="who">Personaggio</button>
+      </div>
+    </div>
+    <div id="diary-list"></div>
   </div>
 </section>
 
@@ -665,8 +702,8 @@
   </div>
 </section>
 
-<script src="app.js?v=102"></script>
-<script src="vendor/supabase.min.js?v=102"></script>
-<script src="cloud.js?v=102"></script>
+<script src="app.js?v=103"></script>
+<script src="vendor/supabase.min.js?v=103"></script>
+<script src="cloud.js?v=103"></script>
 </body>
 </html>

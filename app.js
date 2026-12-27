@@ -20,7 +20,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 
 /* Numero di versione: va aumentato a ogni modifica, qui e nei ?v= di index.html,
    così il telefono scarica i file nuovi invece di usare quelli in memoria. */
-const APP_VERSION = 101; // va tenuto uguale al numero in version.json
+const APP_VERSION = 102; // va tenuto uguale al numero in version.json
 
 const STORAGE_KEY = 'libreria.v1';
 const DEFAULT_GENRES = [
@@ -595,7 +595,9 @@ function setPref(key, value) { try { localStorage.setItem(key, value); } catch (
 let viewKind = pref('libreria.view', 'grid');      // 'grid' copertine, 'list' lista, 'shelf' scaffale
 let flatView = pref('libreria.flatView', 'grid');   // la vista a cui si torna uscendo dallo scaffale
 let shelfSort = pref('libreria.shelfSort', 'room'); // 'genre', 'room', 'owner'
-let gridZoom = Number(pref('libreria.zoom', '1')) || 1; // 1 copertine grandi, 2 medie, 3 piccole
+let gridZoom = Number(pref('libreria.zoom', '2')) || 2; // 1 copertine grandi, 2 medie, 3 piccole
+// (v102) Una volta sola si parte da quattro copertine per fila; poi resta la misura scelta con due dita.
+if (!pref('libreria.zoom102', '')) { gridZoom = 2; setPref('libreria.zoom', '2'); setPref('libreria.zoom102', '1'); }
 let lastAddedId = '';
 
 const VIEWS = {
@@ -623,6 +625,17 @@ function applyTheme(theme) {
 const SPINE_COLORS = ['#7A2E2B', '#1F3A4D', '#5E7A64', '#B5533C', '#D9A441', '#C9B79C', '#3F4A6B', '#6B3F5B', '#2F5D50', '#8A6A48', '#A8763E', '#4A4038'];
 function hashOf(text) { let h = 0; for (const c of String(text)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; }
 function bookColor(b) { return b.color || SPINE_COLORS[hashOf(b.title || b.isbn || '') % SPINE_COLORS.length]; }
+/* (v102) Un colore fisso per ogni genere: è il dorso delle copertine nella Libreria, con la legenda in alto.
+   I generi creati da voi prendono un colore dal nome, sempre lo stesso; senza genere il dorso è grigio. */
+const GENRE_COLORS = {
+  'Narrativa': '#D98A4E', 'Giallo': '#F2CB3D', 'Thriller': '#D8433B', 'Romanzo storico': '#A67C45', 'Romance': '#EE7FA6', 'Fantasy': '#9A6BE0',
+  'Fantascienza': '#35B8D6', 'Horror': '#8E1F3C', 'Classici': '#E6D3A3', 'Bambini e ragazzi': '#62C15C', 'Fumetti': '#FF7A2F', 'Poesia': '#C9A3E8',
+  'Biografie': '#4F86E0', 'Saggistica': '#2FA38F', 'Storia': '#8C5A3A', 'Scienza': '#57D0C0', 'Psicologia': '#B65FB4', 'Crescita personale': '#A9CF4A',
+  'Medicina e salute': '#7FC8F0', 'Filosofia': '#6A74B8', 'Religione e spiritualità': '#D9C9F2', 'Economia': '#3E7F4F', 'Arte': '#E05FC0', 'Cucina': '#F0A07A', 'Viaggi': '#2C6FB0',
+};
+const NO_GENRE = '#7D746A';
+const GENRE_EXTRA = ['#C56B6B', '#7FB069', '#5DA9B5', '#B58BC9', '#C7A252', '#6F8FC2'];
+const genreColor = (g) => (!g ? NO_GENRE : GENRE_COLORS[g] || GENRE_EXTRA[hashOf(g) % GENRE_EXTRA.length]);
 function inkOn(hex) {
   const n = parseInt(hex.slice(1), 16);
   return 0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255) > 150 ? '#1E1A14' : '#FFF8EC';
@@ -753,7 +766,7 @@ function gridCellHtml(b) {
     ? `<img src="${esc(b.cover)}" alt="" loading="lazy" referrerpolicy="no-referrer" data-initial="${initial}">`
     : `<span class="ph-title">${esc(b.title || 'Senza titolo')}</span><span class="ph-rule"></span><span class="ph-author">${esc(firstAuthor(b.authors))}</span>`;
   return `<button class="cell${b.id === lastAddedId ? ' new' : ''}${selecting && selected.has(b.id) ? ' sel' : ''}" data-id="${esc(b.id)}">
-    <span class="cell-cover" style="background:${color};color:${inkOn(color)}">${inner}${b.status === 'reading' ? '<span class="badge">In corso</span>' : ''}${b.loanTo ? '<span class="badge loan-badge">In prestito</span>' : ''}${libDue(b) ? `<span class="badge due-badge ${libDue(b).cls}">${libDue(b).n < 0 ? 'Scaduto' : esc(libDue(b).label)}</span>` : ''}${b.list && claims[b.id] ? `<span class="badge claim-badge">🎁 ${esc(claimName(b.id) || 'Preso')}</span>` : ''}${Number(b.rating) > 0 ? ratingBadge(b.rating) : ''}${mediaBadges(b) ? `<span class="media-badges">${mediaBadges(b)}</span>` : ''}</span>
+    <span class="cell-cover" style="background:${color};color:${inkOn(color)};--g:${genreColor((b.genres || [])[0])}">${inner}${b.status === 'reading' ? '<span class="badge now-badge">In corso</span>' : ''}${b.loanTo ? '<span class="badge loan-badge">In prestito</span>' : ''}${libDue(b) ? `<span class="badge due-badge ${libDue(b).cls}">${libDue(b).n < 0 ? 'Scaduto' : esc(libDue(b).label)}</span>` : ''}${b.list && claims[b.id] ? `<span class="badge claim-badge">🎁 ${esc(claimName(b.id) || 'Preso')}</span>` : ''}${Number(b.rating) > 0 ? ratingBadge(b.rating) : ''}${mediaBadges(b) ? `<span class="media-badges">${mediaBadges(b)}</span>` : ''}</span>
     <span class="cell-title">${esc(b.title || 'Senza titolo')}</span>
     ${b.list && Number(b.price) > 0 ? `<span class="cell-price">${euro(b.price)}</span>` : ''}
   </button>`;
@@ -991,9 +1004,9 @@ function bulkApply(change) {
 function gridCols() {
   const list = $('list');
   const cs = getComputedStyle(list);
-  const w = list.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 12;
+  const w = list.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 12 - (azOn ? AZ_ROOM : 0);
   const land = matchMedia('(orientation: landscape) and (max-height: 520px)').matches;
-  const min = [land ? 96 : 98, 74, 58][gridZoom - 1];
+  const min = [land ? 96 : 98, land ? 74 : 65, 56][gridZoom - 1];
   const gap = [14, 12, 10][gridZoom - 1];
   return Math.max(2, Math.floor((w + gap) / (min + gap)));
 }
@@ -1022,7 +1035,47 @@ function homeSections(owned) {
    Se il filtro attivo è già su quel criterio (es. una persona e «Persona»), si divide per il criterio successivo. */
 let homeOrder = null;
 let homeSplit = pref('libreria.homeSplit', ''); // '' = tutti insieme, come prima; altrimenti 'room', 'genre' o 'owner'
+/* (v102) Indice delle lettere a destra: porta all'autore (o al titolo) che inizia così, dentro il gruppo che si sta guardando.
+   Se i libri sono in ordine di arrivo, il primo tocco li mette per autore. */
+const AZ_ROOM = 20, AZ_MIN = 30;
+let azOn = false;
+function surnameOf(b) {
+  const w = firstAuthor(b.authors).split(/\s+/).filter(Boolean);
+  if (w.length < 2) return w[0] || '';
+  let i = w.length - 1;
+  while (i > 1 && /^(de|di|da|del|della|dello|dei|degli|la|le|lo|van|von|der|den|ter|mc|mac|st\.?|san)$/i.test(w[i - 1])) i--;
+  return w.slice(i).join(' ');
+}
+const letterOf = (b) => { const c = norm($('sort').value === 'title' ? b.title : surnameOf(b)).charAt(0).toUpperCase(); return /[A-Z]/.test(c) ? c : '#'; };
+function azHtml(books) {
+  const have = new Set(books.map(letterOf));
+  return `<nav class="az" aria-label="Vai alla lettera">${[...'ABCDEFGHIJKLMNOPQRSTUVWXYZ#'].filter((l) => have.has(l)).map((l) => `<button type="button" data-az="${l}" aria-label="Lettera ${l === '#' ? 'altro' : l}">${l}</button>`).join('')}</nav>`;
+}
+const topGap = () => { const p = document.querySelector('.all-wrap .group-label'); return (p ? p.offsetHeight + (parseFloat(getComputedStyle(p).top) || 0) : 0) + 14; };
+function azJump(l) {
+  const secs = () => [...document.querySelectorAll('.all-wrap .home-group')];
+  const line = topGap() + 30;
+  const at = secs().filter((x) => x.getBoundingClientRect().top <= line).pop();
+  const name = at ? at.dataset.g : null;
+  if (!['author', 'title'].includes($('sort').value)) { $('sort').value = 'author'; renderList(); toast('Libri messi in ordine di autore', 'Ultimi aggiunti', () => { $('sort').value = 'recent'; renderList(); }); }
+  const box = secs().find((x) => x.dataset.g === name) || secs()[0] || document.querySelector('.all-wrap');
+  if (!box) return;
+  const rank = (x) => (x === '#' ? 99 : x.charCodeAt(0));
+  const byId = new Map(state.books.map((b) => [b.id, b]));
+  const cells = [...box.querySelectorAll('[data-id]')].map((c) => [c, byId.get(c.dataset.id)]).filter(([, b]) => b);
+  // La lettera che manca in questo gruppo porta alla prima che viene dopo.
+  const hit = cells.find(([, b]) => letterOf(b) === l) || cells.find(([, b]) => rank(letterOf(b)) > rank(l)) || cells[cells.length - 1];
+  if (hit) window.scrollTo({ top: Math.max(0, hit[0].getBoundingClientRect().top + window.scrollY - topGap()), behavior: 'instant' });
+}
+function genreLegendHtml(books) {
+  const n = new Map();
+  for (const b of books) { const g = (b.genres || [])[0] || ''; n.set(g, (n.get(g) || 0) + 1); }
+  if (n.size < 2) return '';
+  const list = [...n].sort((a, b) => (a[0] === '') - (b[0] === '') || b[1] - a[1]);
+  return `<div class="g-legend" aria-label="Colori dei generi">${list.map(([g, c]) => `<button type="button" data-legend="${esc(g)}"><i style="background:${genreColor(g)}"></i>${esc(g || 'Senza genere')}<small>${c}</small></button>`).join('')}</div>`;
+}
 function homeGroupsHtml(books, asGrid) {
+  azOn = asGrid && books.length >= AZ_MIN;
   const kinds = filterParts().map(filterKind);
   const mode = homeSplit ? [homeSplit, 'room', 'genre', 'owner'].find((m) => !kinds.includes(m === 'room' ? 'place' : m)) || 'genre' : '';
   const groups = mode ? shelfGroups(books, mode, false) : [];
@@ -1031,10 +1084,11 @@ function homeGroupsHtml(books, asGrid) {
   homeOrder = mode ? groups.flatMap(([, items]) => items).filter((b) => !seen.has(b.id) && seen.add(b.id)) : null;
   const sw = ['room', 'genre', 'owner'].map((m) => `<button data-hsort="${m}" class="${m === mode ? 'on' : ''}" aria-pressed="${m === mode}">${{ room: 'Stanza', genre: 'Genere', owner: 'Persona' }[m]}</button>`).join('');
   // «Tutti i libri» si tocca per tornare a vederli tutti insieme; le tre scelte a destra li dividono.
-  const head = `<div class="all-head"><h3 class="rail-label all-label"><button class="all-btn${mode ? '' : ' on'}" data-hsort="" aria-pressed="${!mode}">${filterGenre ? 'Tutti' : 'Tutti i libri'}<small>${books.length}</small></button></h3><div class="hsort" role="group" aria-label="Dividi per">${sw}</div></div>`;
+  const head = `<div class="all-head"><h3 class="rail-label all-label"><button class="all-btn${mode ? '' : ' on'}" data-hsort="" aria-pressed="${!mode}">${filterGenre ? 'Tutti' : 'Tutti i libri'}<small>${books.length}</small></button></h3><div class="hsort" role="group" aria-label="Dividi per">${sw}</div></div>${asGrid ? `<div class="sort-row"><label>Ordine <select data-sort-pick aria-label="Ordina i libri">${[...$('sort').options].map((o) => `<option value="${o.value}"${o.value === $('sort').value ? ' selected' : ''}>${esc(o.textContent)}</option>`).join('')}</select></label></div>${genreLegendHtml(books)}` : ''}`;
+  const wrap = (html) => (asGrid ? `<div class="all-wrap${azOn ? ' has-az' : ''}">${html}</div>${azOn ? azHtml(books) : ''}` : html);
   const body = (items) => (asGrid ? shelfRowsHtml(items) : items.map((b) => bookRowHtml(b, `data-id="${esc(b.id)}"`)).join(''));
-  if (only) return head + (asGrid ? body(books) : `<section class="home-group">${body(books)}</section>`);
-  return head + groups.map(([label, items]) => `<section class="home-group"><p class="group-label">${esc(label)}<small>${items.length}</small></p>${body(items)}</section>`).join('');
+  if (only) return head + (asGrid ? wrap(body(books)) : `<section class="home-group">${body(books)}</section>`);
+  return head + wrap(groups.map(([label, items]) => `<section class="home-group" data-g="${esc(label)}"><p class="group-label">${mode === 'genre' ? `<i style="background:${genreColor(state.genres.includes(label) ? label : '')}"></i>` : ''}${esc(label)}<small>${items.length}</small></p>${body(items)}</section>`).join(''));
 }
 const ALL_LABEL = '';
 const DICE = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3.5"/><circle cx="9" cy="9" r="1.3"/><circle cx="15" cy="15" r="1.3"/><circle cx="15" cy="9" r="1.3"/><circle cx="9" cy="15" r="1.3"/></svg>';
@@ -1729,7 +1783,7 @@ function renderList() {
   });
   const byText = (k) => (a, b) => String(a[k] || '').localeCompare(String(b[k] || ''), 'it', { sensitivity: 'base' });
   if (sort === 'title') books.sort(byText('title'));
-  else if (sort === 'author') books.sort(byText('authors'));
+  else if (sort === 'author') { const k = new Map(books.map((b) => [b, surnameOf(b)])); books.sort((a, b) => (!k.get(a)) - (!k.get(b)) || k.get(a).localeCompare(k.get(b), 'it', { sensitivity: 'base' }) || byText('authors')(a, b) || byText('title')(a, b)); }
   else books.sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0));
   const seriesPage = !wish && !audio && filterParts().find((p) => p.startsWith('series:'));
   const authorPage = !wish && !audio && filterParts().find((p) => p.startsWith('author:'));
@@ -1859,10 +1913,11 @@ function renderList() {
         && !filterParts().some((p) => /^(status|todo):/.test(p)) && (filterGenre ? homeSections(books).length > 0 : owned.length >= 6);
       owned = filterGenre ? books : owned;
       // «Tutti i libri» si divide come lo Scaffale quando si guarda la libreria nell'ordine normale.
-      const split = !wish && !audio && viewKind !== 'shelf' && !q && sort === 'recent' && !grouped && !seriesPage && !authorPage;
+      const split = !wish && !audio && viewKind !== 'shelf' && !q && !grouped && !seriesPage && !authorPage;
       // Nella pagina di una serie i volumi mancanti compaiono come posti vuoti: «Manca il n. 3».
       const shown = seriesPage ? withGaps(books) : books;
       homeOrder = null;
+      azOn = false;
       $('list').innerHTML = home ? (sections ? railsHtml(owned) : '') + (split ? homeGroupsHtml(books, true) : shelfRowsHtml(shown))
         : viewKind === 'grid' ? books.map(gridCellHtml).join('')
         : viewKind === 'shelf' ? shelvesHtml(wish ? books : books.filter(hasPaper), wish, grouped ? (groupBy === 'owner' ? 'owner' : 'genre') : '')
@@ -4589,6 +4644,32 @@ async function init() {
   // Elenco
   $('search').addEventListener('input', renderList);
   $('sort').addEventListener('change', renderList);
+  $('list').addEventListener('change', (e) => {
+    if (!e.target.matches('[data-sort-pick]')) return;
+    const y = window.scrollY;
+    $('sort').value = e.target.value; renderList();
+    // Con «Autore» e «Titolo» le file in cima spariscono: si torna all'inizio di «Tutti i libri».
+    const h = document.querySelector('.all-head');
+    if (h) window.scrollTo(0, Math.max(0, h.getBoundingClientRect().top + window.scrollY - 90)); else window.scrollTo(0, y);
+  });
+  $('list').addEventListener('click', (e) => {
+    const g = e.target.closest('[data-legend]');
+    if (!g) return;
+    e.stopImmediatePropagation();
+    filterGenre = [...filterParts(), g.dataset.legend ? 'genre:' + g.dataset.legend : 'todo:genre'].filter((x, i, a) => a.indexOf(x) === i).join('|');
+    renderList(); window.scrollTo(0, 0);
+  }, true);
+  // Indice delle lettere: si tocca, oppure si scorre il dito lungo la colonna.
+  let azLast = '';
+  const azAt = (e) => { const el = document.elementFromPoint(e.clientX, e.clientY); const b = (el && el.closest('[data-az]')); if (b && b.dataset.az !== azLast) { azLast = b.dataset.az; for (const x of document.querySelectorAll('.az button')) x.classList.toggle('on', x.dataset.az === azLast); azJump(azLast); const now = document.querySelector(`.az [data-az="${azLast}"]`); if (now) now.classList.add('on'); } };
+  let azDown = false;
+  document.addEventListener('pointerdown', (e) => { if (!e.target.closest || !e.target.closest('.az')) return; azDown = true; azLast = ''; try { e.target.releasePointerCapture(e.pointerId); } catch (x) { /* non serve */ } azAt(e); });
+  document.addEventListener('pointermove', (e) => { if (azDown) azAt(e); });
+  for (const t of ['pointerup', 'pointercancel']) document.addEventListener(t, () => { azDown = false; });
+  $('list').addEventListener('click', (e) => { const b = e.target.closest('[data-az]'); if (b && !azLast) azJump(b.dataset.az); }); // tastiera e lettori di schermo
+  const azShow = () => { const az = document.querySelector('.az'), w = document.querySelector('.all-wrap'); if (az && w) { const r = w.getBoundingClientRect(); az.classList.toggle('show', r.top < innerHeight * 0.55 && r.bottom > innerHeight * 0.4); } };
+  window.addEventListener('scroll', azShow, { passive: true });
+  new MutationObserver(azShow).observe($('list'), { childList: true });
   const filtersClick = (e) => {
     const chip = e.target.closest('.chip');
     if (!chip) return;

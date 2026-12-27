@@ -20,7 +20,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 
 /* Numero di versione: va aumentato a ogni modifica, qui e nei ?v= di index.html,
    così il telefono scarica i file nuovi invece di usare quelli in memoria. */
-const APP_VERSION = 99; // va tenuto uguale al numero in version.json
+const APP_VERSION = 100; // va tenuto uguale al numero in version.json
 
 const STORAGE_KEY = 'libreria.v1';
 const DEFAULT_GENRES = [
@@ -3727,6 +3727,7 @@ async function runBatch() {
     while ((item = batch.items.find((x) => x.state === 'wait'))) {
       await batchLookup(item);
       const b = state.books.find((x) => x.id === item.id);
+      if (b && item.later) { for (const change of item.later) change(b); item.later = null; b.updatedAt = Date.now(); saveState(); }
       if (scan.mode === 'batch' && !$('scanner').hidden && b) setScanStatus(item.state === 'ok' ? '✓ ' + (b.title || item.isbn) : 'Non trovato: lo completi alla fine');
       else if (scan.mode === 'batch' && !$('scanner').hidden && item.state === 'dup') setScanStatus('Quella copertina è di un libro che avete già');
       else if (scan.mode === 'batch' && !$('scanner').hidden && item.state === 'failed' && !item.isbn) setScanStatus('Copertina non letta: riprova con più luce');
@@ -3977,6 +3978,44 @@ function openBatch() {
   hide('scanner');
   renderBatch();
   show('batch');
+  askBatchOwners();
+}
+
+/* (v100) Finita la raffica si chiede una volta sola di chi sono i libri, e vale per tutti quelli appena presi.
+   Non si chiede per i libri della biblioteca né per quelli che hanno già un proprietario; vale anche per
+   quelli ancora in ricerca, che lo ricevono appena trovati. */
+function askBatchOwners() {
+  if (!state.owners.length || document.querySelector('.batch-ask')) return;
+  const todo = batchBooks().filter(([it, b]) => !it.asked && (b ? !isLib(b) && !b.list && !ownersOf(b).length : !it.lib));
+  if (!todo.length) return;
+  const picked = new Set();
+  const wrap = document.createElement('div');
+  wrap.className = 'pick-list batch-ask';
+  const n = todo.length;
+  wrap.innerHTML = `<div class="pick-list-card" role="dialog" aria-label="Di chi sono?"><p>${n === 1 ? 'Di chi è il libro che hai appena preso?' : 'Di chi sono i ' + n + ' libri che hai appena preso?'}</p>
+    <div class="chips">${state.owners.map((o) => `<button type="button" class="chip" data-o="${esc(o)}" aria-pressed="false">${esc(o)}</button>`).join('')}</div>
+    <p class="hint">${n === 1 ? 'Se è di più persone, toccale tutte.' : 'Vale per tutta la raffica. Se sono di più persone, toccale tutte.'}</p>
+    <button type="button" class="btn primary wide batch-ask-ok" disabled>Conferma</button>
+    <button type="button" class="btn wide batch-ask-no">Decido dopo</button></div>`;
+  const done = () => { for (const [it] of todo) it.asked = true; wrap.remove(); };
+  wrap.addEventListener('click', (e) => {
+    const c = e.target.closest('[data-o]');
+    if (c) {
+      const o = c.dataset.o, on = !picked.has(o);
+      if (on) picked.add(o); else picked.delete(o);
+      c.classList.toggle('on', on); c.setAttribute('aria-pressed', String(on));
+      wrap.querySelector('.batch-ask-ok').disabled = !picked.size;
+      return;
+    }
+    if (e.target.closest('.batch-ask-no')) { done(); return; }
+    if (e.target.closest('.batch-ask-ok') && picked.size) {
+      const who = state.owners.filter((o) => picked.has(o));
+      done();
+      batchApply((b) => { b.owners = [...who]; delete b.owner; }, new Set(todo.map(([it]) => it)));
+      toast((n === 1 ? '1 libro segnato' : n + ' libri segnati') + ' come di ' + who.join(' e '));
+    }
+  });
+  document.body.appendChild(wrap);
 }
 
 function closeBatch() {
@@ -3985,8 +4024,11 @@ function closeBatch() {
   renderList();
 }
 
-function batchApply(change) {
-  for (const [, b] of batchBooks()) if (b) { change(b); b.updatedAt = Date.now(); }
+function batchApply(change, only) {
+  for (const [it, b] of batchBooks()) {
+    if (only && !only.has(it)) continue;
+    if (b) { change(b); b.updatedAt = Date.now(); } else (it.later = it.later || []).push(change); // ancora in ricerca: si applica appena trovato
+  }
   saveState();
   renderBatch();
   renderList();
@@ -4466,6 +4508,8 @@ function goHome() {
 }
 
 function closeLayer(layer) {
+  const ask = document.querySelector('.batch-ask');
+  if (ask) { ask.querySelector('.batch-ask-no').click(); return; }
   if (layer === 'peek') closePeek();
   else if (layer === 'scanner') closeScanner();
   else if (layer === 'filtered') $('btn-back').click();

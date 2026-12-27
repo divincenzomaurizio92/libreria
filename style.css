@@ -1258,3 +1258,8 @@ body[data-page="quotes"] .top { display: none; }
 .home-rate.lib-due.late svg { stroke: #E06A5A; }
 
 #batch.is-lib .lib-no { display: none; }
+
+/* ---------- v99: prezzo da correggere ---------- */
+.price-fix { margin-top: 12px; padding: 14px; border-radius: 14px; border: 1.5px solid #C9822E; background: color-mix(in srgb, #C9822E 12%, var(--surface)); display: grid; gap: 10px; justify-items: center; }
+.price-fix p { margin: 0; justify-self: stretch; }
+.price-fix p b { display: block; margin-bottom: 2px; }

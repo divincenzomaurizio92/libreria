@@ -20,7 +20,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 
 /* Numero di versione: va aumentato a ogni modifica, qui e nei ?v= di index.html,
    così il telefono scarica i file nuovi invece di usare quelli in memoria. */
-const APP_VERSION = 98; // va tenuto uguale al numero in version.json
+const APP_VERSION = 99; // va tenuto uguale al numero in version.json
 
 const STORAGE_KEY = 'libreria.v1';
 const DEFAULT_GENRES = [
@@ -1991,6 +1991,47 @@ const pricesOf = (x) => (isStored(x) ? x.prices : priceCache[priceKey(x)]) || nu
 // Nei desideri il «Prezzo» della scheda è già quello di copertina (serve per i totali delle liste).
 const coverPriceOf = (x) => Number(x.coverPrice) || (x.list ? Number(x.price) : 0) || Number((pricesOf(x) || {}).copertina) || 0;
 function setCoverPrice(x, v) { if (!v) return; if (!Number(x.coverPrice)) x.coverPrice = v; if (x.list && !(Number(x.price) > 0)) x.price = String(v); }
+/* (v99) Prezzo di copertina che risulta dalla ricerca nei negozi: quello dell'editore se c'è, altrimenti
+   il più alto fra i negozi (un negozio può scontare, non vendere sopra il prezzo di copertina). */
+function foundCover(p) {
+  if (!p) return 0;
+  const shops = (p.negozi || []).map((n) => Number(n.prezzo)).filter((v) => v > 0);
+  const top = shops.length ? Math.max(...shops) : 0, c = Number(p.copertina) || 0;
+  return c ? (c >= top ? c : top) : top;
+}
+/* C'è un'incongruenza? Con il prezzo dell'editore basta una differenza di 10 centesimi; se c'è solo quello
+   dei negozi conta soltanto se è più alto del nostro (più basso è un normale sconto). */
+function priceMismatch(x) {
+  const p = pricesOf(x), mine = coverPriceOf(x), v = foundCover(p);
+  if (!p || !mine || !v || Math.abs(v - mine) < 0.1 || Number(x.priceKept) === v) return null;
+  if (!Number(p.copertina) && v < mine) return null;
+  return { mine, found: v, sure: Number(p.copertina) === v, ebook: (p.negozi || []).some((n) => /ebook/i.test(String(n.url || ''))) };
+}
+function applyFoundPrice(x) {
+  const m = priceMismatch(x);
+  if (!m) return;
+  const prev = { price: x.price, coverPrice: x.coverPrice };
+  const commit = () => { if (isStored(x)) { x.updatedAt = Date.now(); saveState(); renderList(); } rerenderPrices(x); };
+  x.coverPrice = m.found;
+  if (x.list) x.price = String(m.found); // nei desideri è il prezzo che conta nei totali; nei vostri «Prezzo pagato» non si tocca
+  commit();
+  toast('Prezzo aggiornato: ' + euro(m.mine) + ' → ' + euro(m.found), 'Annulla', () => { Object.assign(x, prev); commit(); });
+}
+function keepMyPrice(x) {
+  const m = priceMismatch(x);
+  if (!m) return;
+  x.priceKept = m.found; // non lo richiede più, finché la ricerca non trova un prezzo diverso
+  if (isStored(x)) { x.updatedAt = Date.now(); saveState(); }
+  rerenderPrices(x);
+}
+function priceFixHtml(x) {
+  const m = priceMismatch(x);
+  if (!m) return '';
+  return `<div class="price-fix" role="status"><p><b>Il prezzo non torna</b>Nell'app è ${euro(m.mine)}, ${m.sure ? 'il prezzo di copertina trovato è' : 'nei negozi si trova a'} ${euro(m.found)}.</p>
+    ${m.ebook ? '<p class="hint">L\'ISBN di questa scheda sembra quello dell\'ebook: se volete il libro di carta, correggetelo con «Modifica».</p>' : ''}
+    <button type="button" class="btn primary wide" data-price-fix>Aggiorna a ${euro(m.found)}</button>
+    <button type="button" class="link-btn" data-price-keep>Lascia ${euro(m.mine)}</button></div>`;
+}
 function savePriceCache() {
   const keep = Object.entries(priceCache).filter(([, v]) => Date.now() - (v.at || 0) < 30 * 864e5).slice(-150);
   priceCache = Object.fromEntries(keep);
@@ -2061,8 +2102,8 @@ function pricesHtml(x, label) {
       return `<a class="price-row${isBest ? ' best' : ''}" href="${esc(n.url || url)}" target="_blank" rel="noopener">
         <span class="price-store">${name}${isBest ? '<span class="price-tag">il più basso</span>' : ''}</span>
         <span class="price-val">${v > 0 ? euro(v) : '<span class="hint">non trovato</span>'}${off ? `<small>−${off}%</small>` : ''}</span></a>`;
-    }).join('')}</div>
-    <p class="hint price-when">Prezzi del ${day}${fresh ? '' : ', possono essere cambiati'} · <button type="button" class="link-btn" data-prices>Aggiorna</button></p>`;
+    }).join('')}</div>${priceFixHtml(x)}
+    <p class="hint price-when">Prezzi del ${day}${fresh ? '' : ', possono essere cambiati'} · <button type="button" class="link-btn" data-prices>Cerca di nuovo</button></p>`;
 }
 
 function openView(book) {
@@ -3071,8 +3112,9 @@ function markMissing() {
 }
 
 function readForm() {
-  const b = current.book;
+  const b = current.book, price0 = Number(b.price) || 0;
   for (const k of FIELDS) b[k] = $('f-' + k).value.trim();
+  if (current.list && !current.lib && Number(b.price) > 0 && Number(b.price) !== price0) b.coverPrice = Number(b.price);
   // (v93) «Finito nel» corretto a mano: si sposta anche la data nello storico, così «Il mio anno» la segue.
   if (b.readAt && b.readAt !== current.readAt0) {
     const v = b.readAt;
@@ -5410,10 +5452,17 @@ async function init() {
   $('import-paste-go').addEventListener('click', () => { const t = $('import-paste').value.trim(); if (!t) return toast('Incolla prima l\'elenco.'); openImport(parsePasted(t)); });
   $('import-close').addEventListener('click', () => hide('import'));
   $('sugg').addEventListener('click', (e) => { if (e.target.closest('[data-prices]') && suggOpen) { comparePrices(suggOpen); } }, true);
+  $('sugg').addEventListener('click', (e) => {
+    if (!suggOpen) return;
+    if (e.target.closest('[data-price-fix]')) applyFoundPrice(suggOpen);
+    else if (e.target.closest('[data-price-keep]')) keepMyPrice(suggOpen);
+  }, true);
   $('view-body').addEventListener('click', (e) => {
-    if (!e.target.closest('[data-prices]')) return;
     const b = state.books.find((x) => x.id === viewId);
-    if (b) comparePrices(b);
+    if (!b) return;
+    if (e.target.closest('[data-price-fix]')) applyFoundPrice(b);
+    else if (e.target.closest('[data-price-keep]')) keepMyPrice(b);
+    else if (e.target.closest('[data-prices]')) comparePrices(b);
   });
   $('sugg').addEventListener('click', (e) => {
     if (e.target === $('sugg') || e.target.closest('[data-sugg-close]')) { hide('sugg'); return; }

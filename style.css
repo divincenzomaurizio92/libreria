@@ -1266,3 +1266,8 @@ body[data-page="quotes"] .top { display: none; }
 
 .batch-ask .chips { justify-content: center; margin: 4px 0; }
 .batch-ask .hint { margin: 0; text-align: center; }
+
+/* ---------- v101: gira la copertina ---------- */
+#f-cover-rotate:not([hidden]), .batch-turn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+#f-cover-rotate svg, .batch-turn svg { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.batch-turn { justify-self: start; margin: 8px 0 12px 74px; min-height: 44px; font-size: 14px; }

@@ -325,6 +325,7 @@ async function cloudSignIn() {
 
 async function cloudSignOut() {
   if (!confirmSoft('Uscire? I libri restano su questo telefono, ma smettono di sincronizzarsi finché non rientri.')) return;
+  if (push.row) await pushOff(); // chi esce non riceve più avvisi su questo telefono
   await sb.auth.signOut();
   cloudUser = null;
   cloud.lib = '';
@@ -337,6 +338,8 @@ function confirmSoft(text) { return window.confirm(text); }
 function renderCloud() {
   const box = $('cloud-box');
   if (!box) return;
+  renderPush();
+  if (!push.ready && cloudReady()) pushLoad();
   if (!sb) { box.innerHTML = '<p class="hint">La parte online non si è caricata: controlla la connessione e riapri l\'app.</p>'; return; }
   if (!cloudUser) {
     box.innerHTML = `<p class="hint">Entra con la tua email e la tua password: la libreria sarà la stessa su tutti i vostri telefoni, e resta anche senza internet. Si fa una volta sola.</p>
@@ -354,6 +357,100 @@ function renderCloud() {
     <div class="row"><button class="btn ghost" id="cloud-sync" style="flex:1">Sincronizza adesso</button><button class="btn ghost" id="cloud-out">Esci</button></div>`;
 }
 
+/* ---------- Avvisi sul telefono (v104) ----------
+   Ogni telefono si iscrive da sé e sceglie che cosa ricevere; le scelte stanno in libreria_push (ognuno vede solo le sue).
+   L'invio lo fa la funzione «libreria-avvisi», chiamata dal database ogni quarto d'ora. */
+const PUSH_DEFAULTS = { biblioteca: true, lettura: true, letturaOra: '21:30', frase: false, fraseOra: '08:00', nuovi: true };
+let push = { ready: false, sub: null, row: null, busy: false, err: '' };
+function pushOk() { return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && location.protocol === 'https:'; }
+const isApple = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const isInstalled = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const pushSubIn = (reg) => reg.pushManager.getSubscription();
+async function pushReg() { await navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }); return navigator.serviceWorker.ready; }
+async function pushLoad() {
+  if (!pushOk() || !cloudReady()) return;
+  try {
+    const reg = await navigator.serviceWorker.getRegistration();
+    push.sub = reg ? await pushSubIn(reg) : null;
+    push.row = null;
+    if (push.sub && Notification.permission === 'granted') {
+      const { data, error } = await sb.from('libreria_push').select('id,prefs').eq('endpoint', push.sub.endpoint).limit(1);
+      if (error) throw error;
+      push.row = (data && data[0]) || null;
+    }
+    push.err = '';
+  } catch (e) { push.err = 'Non riesco a leggere le scelte: riprova quando c\'è rete.'; }
+  push.ready = true;
+  renderPush();
+}
+async function pushOn() {
+  if (push.busy) return;
+  push.busy = true; push.err = ''; renderPush();
+  try {
+    // La domanda del telefono va fatta subito dopo il tocco, prima di aspettare la rete.
+    if (await Notification.requestPermission() !== 'granted') throw new Error('Il telefono non ha dato il permesso.');
+    const { data, error } = await sb.functions.invoke('libreria-avvisi', { body: { azione: 'chiave' } });
+    if (error || !data || !data.chiave) throw new Error('Il servizio degli avvisi non risponde: riprova tra poco.');
+    const key = Uint8Array.from(atob(data.chiave.replace(/-/g, '+').replace(/_/g, '/')), (x) => x.charCodeAt(0));
+    const reg = await pushReg();
+    const save = async (fresh) => {
+      const old = await pushSubIn(reg);
+      if (old && fresh) await old.unsubscribe();
+      push.sub = (!fresh && old) || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+      const k = push.sub.toJSON().keys;
+      return sb.from('libreria_push').insert({ library_id: cloud.lib, endpoint: push.sub.endpoint, p256dh: k.p256dh, auth: k.auth, prefs: PUSH_DEFAULTS }).select('id,prefs').single();
+    };
+    let r = await save(true);
+    if (r.error) r = await save(true);
+    if (r.error) throw new Error('Iscrizione non salvata: riprova tra poco.');
+    push.row = r.data;
+    push.busy = false; renderPush();
+    pushTest();
+  } catch (e) { push.err = e.message || 'Non riuscito: riprova.'; push.busy = false; renderPush(); }
+}
+async function pushOff() {
+  try {
+    if (push.row) { const { error } = await sb.from('libreria_push').delete().eq('id', push.row.id); if (error) throw error; }
+    if (push.sub) await push.sub.unsubscribe();
+    push.row = null; push.sub = null; push.err = '';
+    toast('Avvisi spenti su questo telefono.');
+  } catch (e) { push.err = 'Non riesco a spegnerli: riprova quando c\'è rete.'; }
+  renderPush();
+}
+async function pushTest() {
+  const { data, error } = await sb.functions.invoke('libreria-avvisi', { body: { azione: 'prova', endpoint: push.sub && push.sub.endpoint } });
+  toast(!error && data && data.ok ? 'Avviso di prova inviato: arriva tra un attimo.' : 'L\'avviso di prova non è partito: riprova tra poco.');
+}
+async function pushPref(key, value) {
+  const before = push.row.prefs;
+  push.row.prefs = { ...PUSH_DEFAULTS, ...before, [key]: value };
+  renderPush();
+  const { error } = await sb.from('libreria_push').update({ prefs: push.row.prefs }).eq('id', push.row.id);
+  if (error) { push.row.prefs = before; renderPush(); toast('Scelta non salvata: riprova quando c\'è rete.'); }
+}
+function renderPush() {
+  const box = $('push-box');
+  if (!box) return;
+  const p = (t) => `<p class="hint">${t}</p>`;
+  if (!cloudReady()) { box.innerHTML = p('Per ricevere gli avvisi entra prima nella vostra libreria online, qui sopra.'); return; }
+  if (isApple() && !isInstalled()) { box.innerHTML = p('Su iPhone gli avvisi arrivano solo se l\'app è sulla schermata Home. In Safari tocca Condividi, poi «Aggiungi alla schermata Home». Apri Libreria dalla nuova icona, entra di nuovo e torna qui.'); return; }
+  if (!pushOk()) { box.innerHTML = p('Questo browser non può ricevere avvisi. Prova con Chrome, oppure su iPhone aggiorna il sistema almeno alla versione 16.4.'); return; }
+  if (Notification.permission === 'denied') { box.innerHTML = p('Gli avvisi di Libreria sono bloccati dal telefono. Riattivali dalle impostazioni del telefono, alla voce Notifiche, e poi torna qui.'); return; }
+  const err = push.err ? `<p class="hint push-err">${esc(push.err)}</p>` : '';
+  if (!push.row) {
+    box.innerHTML = p('Un promemoria per i libri della biblioteca, un invito a segnare frasi e pensieri mentre leggi, i libri aggiunti in casa. Scegli tu quali.') + err
+      + `<button class="btn primary wide" data-push="on"${push.busy ? ' disabled' : ''}>${push.busy ? 'Un momento…' : 'Attiva gli avvisi'}</button>`;
+    return;
+  }
+  const v = { ...PUSH_DEFAULTS, ...push.row.prefs };
+  const row = (k, name, text, hour) => `<div class="push-row"><label><input type="checkbox" data-push-pref="${k}"${v[k] ? ' checked' : ''}><span><b>${name}</b><small>${text}</small></span></label>${hour && v[k] ? `<input type="time" data-push-pref="${hour}" value="${esc(v[hour])}" aria-label="A che ora: ${name}">` : ''}</div>`;
+  box.innerHTML = err + row('lettura', 'Mentre leggi', 'La sera, se hai un libro in corso e non hai ancora segnato niente', 'letturaOra')
+    + row('biblioteca', 'Libri della biblioteca', 'Alle 9: cinque giorni prima, il giorno prima e il giorno stesso')
+    + row('nuovi', 'Libri aggiunti in casa', 'Quando li inserisce l\'altra persona; una raffica è un avviso solo')
+    + row('frase', 'Frase del giorno', 'Una delle frasi che avete salvato', 'fraseOra')
+    + '<div class="row"><button class="btn ghost" data-push="test" style="flex:1">Avviso di prova</button><button class="btn ghost" data-push="off">Spegni</button></div>';
+}
+
 function initCloud() {
   if (!window.supabase || !window.supabase.createClient) { renderCloud(); return; }
   sb = window.supabase.createClient(CLOUD_URL, CLOUD_KEY, {
@@ -364,6 +461,15 @@ function initCloud() {
     else if (e.target.closest('#cloud-sync')) syncNow();
     else if (e.target.closest('#cloud-out')) cloudSignOut();
   });
+  $('push-box').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-push]');
+    if (b) ({ on: pushOn, off: pushOff, test: pushTest })[b.dataset.push]();
+  });
+  $('push-box').addEventListener('change', (e) => {
+    const k = e.target.dataset.pushPref;
+    if (k && (e.target.type === 'checkbox' || e.target.value)) pushPref(k, e.target.type === 'checkbox' ? e.target.checked : e.target.value);
+  });
+  if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', (e) => { if (e.data && typeof e.data.vai === 'string' && /^#(leggi|libro|biblioteca|frase)/.test(e.data.vai)) location.hash = e.data.vai; });
   $('cloud-box').addEventListener('keydown', (e) => {
     if (e.key !== 'Enter') return;
     if (e.target.id === 'cloud-email') $('cloud-pass').focus();

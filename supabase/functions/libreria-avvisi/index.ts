@@ -6,8 +6,6 @@ import { decidi } from './regole.js';
 const URL_ = Deno.env.get('SUPABASE_URL')!, SRV = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 const APP = 'https://divincenzomaurizio92.github.io/libreria/';
 const CORS = { 'Access-Control-Allow-Origin': new URL(APP).origin, 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
-// Dei libri si leggono solo questi campi: niente trame né copertine, che pesano.
-const CAMPI = ['title', 'authors', 'status', 'list', 'reads', 'quotes', 'pensieri', 'biblioteca', 'scadenza', 'restituitoIl', 'addedAt', 'updatedAt'];
 const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
 async function db(path: string, init: RequestInit = {}) {
   const r = await fetch(URL_ + '/rest/v1/' + path, { ...init, headers: { apikey: SRV, Authorization: 'Bearer ' + SRV, 'Content-Type': 'application/json', ...(init.headers || {}) } });
@@ -50,12 +48,11 @@ Deno.serve(async (req) => {
       if (!uguali(req.headers.get('x-cron') || '', await segreto('cron'))) return json({ ok: false }, 403);
       const T = await db('libreria_push?select=*'); if (!T.length) return json({ ok: true, telefoni: 0 });
       const k = await chiavi(), ora = Date.now(); let inviati = 0;
-      for (const lib of new Set(T.map((t: any) => t.library_id))) {
-        const M = await db('libreria_members?select=user_id,name&library_id=eq.' + lib), nomi = Object.fromEntries(M.map((x: any) => [x.user_id, x.name]));
-        const libri: any[] = [];
-        for (let i = 0; ; i += 1000) { const r = await db(`libreria_books?select=id,updated_by,${CAMPI.map((c) => c + ':data->' + c).join(',')}&library_id=eq.${lib}&deleted=eq.false&order=id&offset=${i}&limit=1000`); libri.push(...r.map((x: any) => ({ id: x.id, updated_by: x.updated_by, data: x }))); if (r.length < 1000) break; }
+      // I libri li passa il database insieme alla chiamata (solo i campi utili): la funzione non ha accesso alle loro tabelle.
+      for (const { library_id: lib, membri, libri } of (Array.isArray(body.dati) ? body.dati : [])) {
+        const nomi = Object.fromEntries((membri || []).map((x: any) => [x.user_id, x.name]));
         for (const t of T.filter((x: any) => x.library_id === lib && nomi[x.user_id])) {
-          const { avvisi, sent } = decidi(ora, t, nomi[t.user_id], libri, nomi);
+          const { avvisi, sent } = decidi(ora, t, nomi[t.user_id], libri || [], nomi);
           // Prima si segna, poi si spedisce: meglio un avviso perso che ripetuto ogni quarto d'ora.
           if (JSON.stringify(sent) !== JSON.stringify(t.sent || {})) await db('libreria_push?id=eq.' + t.id, { method: 'PATCH', body: JSON.stringify({ sent }) });
           for (const a of avvisi) { const s = await manda(t, a, k); if (s >= 200 && s < 300) inviati++; }

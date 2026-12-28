@@ -1448,3 +1448,12 @@ body[data-page="quotes"] .top { display: none; }
 .verticale .scan-shoot { margin-bottom: 0; }
 @media (max-width: 380px) { .scan-top { gap: 8px; } .scan-top .btn { padding: 0 10px; } .scan-mode button { padding: 0 8px; font-size: 13px; } }
 @media (prefers-reduced-motion: reduce) { .scan-frame span { transition: none; } }
+
+/* ---------- v110: dalla biblioteca a casa nostra ---------- */
+.own-acts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.own-acts .wide { grid-column: 1 / -1; }
+.own-one { display: grid; justify-items: center; }
+.own-one .cover.big { width: 96px; height: 144px; }
+.own-hint { text-align: center; text-wrap: balance; }
+.twin .link-btn { display: block; margin: 12px auto 0; }
+.was-lib { margin: 14px 0 0; padding-left: 12px; border-left: 3px solid var(--accent); }

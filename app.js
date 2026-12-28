@@ -20,7 +20,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 
 /* Numero di versione: va aumentato a ogni modifica, qui e nei ?v= di index.html,
    così il telefono scarica i file nuovi invece di usare quelli in memoria. */
-const APP_VERSION = 109; // va tenuto uguale al numero in version.json
+const APP_VERSION = 110; // va tenuto uguale al numero in version.json
 
 const STORAGE_KEY = 'libreria.v1';
 const DEFAULT_GENRES = [
@@ -191,8 +191,8 @@ const libNew = () => ({ biblioteca: true, media: [], presoIl: today(), scadenza:
 const dupText = (b, when = '') => (isLib(b)
   ? (b.restituitoIl ? 'L\'avevate già preso in biblioteca (restituito il ' + shortDate(b.restituitoIl) + '). Se l\'avete ripreso, apri la scheda e tocca «Ripreso in prestito»: voto, letture e citazioni restano.' : 'È già tra i libri della biblioteca che avete a casa.')
   : b.list ? 'Questo libro è già nella lista desideri «' + b.list + '».' : 'Questo libro è già in libreria' + when + '.');
-// Un libro della biblioteca già inserito si apre in lettura (lì ci sono «Ripreso in prestito» e «Restituito»); gli altri come sempre.
-const openDup = (b, when) => { if (isLib(b)) { openView(b); toast(dupText(b).replace('apri la scheda e tocca', 'tocca')); } else openBook(b, { banner: dupText(b, when) }); };
+// (v110) Un libro già passato dalla biblioteca: è diventato vostro o l'avete ripreso? Gli altri come sempre.
+const openDup = (b, when, fresh) => { if (isLib(b)) askOwn(b, fresh); else openBook(b, { banner: dupText(b, when) }); };
 const LIB_DAYS = 30;
 const addDays = (iso, n) => { const d = new Date((iso || today()) + 'T12:00:00'); d.setDate(d.getDate() + n); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
 const daysTo = (iso) => Math.round((new Date(iso + 'T12:00:00') - new Date(today() + 'T12:00:00')) / 864e5);
@@ -2293,7 +2293,7 @@ function renderView(b) {
     ['Casa editrice', b.publisher], ['Anno di questa edizione', b.year], ['Pagine', b.pages],
     ['Serie', b.series ? b.series + (b.seriesNum ? ', n. ' + b.seriesNum : '') : ''],
     ['Edizione', b.edizione], ['Formato', b.format],
-    ['Comprato il', b.boughtAt ? itDate(b.boughtAt) : ''], [b.list ? 'Prezzo di copertina' : 'Prezzo pagato', Number(b.price) > 0 ? euro(b.price) : ''],
+    ['Regalato il', b.regalatoIl ? itDate(b.regalatoIl) : ''], ['Comprato il', b.boughtAt ? itDate(b.boughtAt) : ''], [b.list ? 'Prezzo di copertina' : 'Prezzo pagato', Number(b.price) > 0 ? euro(b.price) : ''],
     ['Lingua', LANGS[b.lang] || ''],
     ['ISBN', b.isbn],
   ].filter(([, v]) => v);
@@ -2316,6 +2316,7 @@ function renderView(b) {
     ${canRead(b) && meNow() && !voteOf(b, meNow()) && !voteOf(b, '') && (b.status === 'read' || Object.keys(votesOf(b)).length) ? '<button class="btn ghost wide vote-mine" data-act="vote">Dai il tuo voto</button>' : ''}
     ${canRead(b) && b.status === 'reading' ? `<button class="btn primary wide diary-open" data-act="diary">${PEN_ICON}Mentre leggi: frasi e pensieri</button>` : ''}
     ${isLib(b) ? `<p class="banner lib-banner ${libDue(b) ? libDue(b).cls : ''}" style="margin-top:16px">Dalla biblioteca${b.presoIl ? ', preso il ' + esc(itDate(b.presoIl)) : ''}. ${b.restituitoIl ? 'Restituito il ' + esc(itDate(b.restituitoIl)) + '.' : libDue(b) ? esc(libDue(b).label) + (libDue(b).n >= 2 ? '' : '') + '.' : ''}</p>` : ''}
+    ${b.daBiblio && !isLib(b) ? `<p class="hint was-lib">${esc(libLine(b))}</p>` : ''}
     ${b.loanTo ? `<p class="banner" style="margin-top:16px">In prestito a ${esc(b.loanTo)}${b.loanDate ? ' dal ' + esc(itDate(b.loanDate)) : ''}.</p>` : ''}
     ${b.plot ? `<p class="view-label">Trama</p><p class="plot${b.plot.length > 320 ? ' clamp' : ''}" id="view-plot">${esc(b.plot)}</p>${b.plot.length > 320 ? '<button class="link-btn" data-act="plot">Leggi tutto</button>' : ''}` : ''}
     ${facts.length ? `<dl class="facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>` : ''}
@@ -2332,7 +2333,7 @@ function renderView(b) {
       ${b.loanTo ? '<button class="btn primary wide" data-act="returned">È tornato a casa</button>' : ''}
       ${isLib(b) && !b.restituitoIl ? `<button class="btn primary wide" data-act="lib-back">Restituito</button><button class="btn ghost wide" data-act="lib-renew">Rinnovato: altri ${LIB_DAYS} giorni</button>` : ''}
       ${isLib(b) && b.restituitoIl ? '<button class="btn ghost wide" data-act="lib-again">Ripreso in prestito</button>' : ''}
-      ${isLib(b) ? '<button class="btn ghost wide" data-act="lib-bought">L\'abbiamo comprato: sposta in libreria</button>' : ''}
+      ${isLib(b) ? '<button class="btn ghost wide" data-act="lib-own">Ora è vostro: comprato o regalato</button>' : ''}
       ${b.list ? '<button class="btn primary wide" data-act="bought">Comprato: sposta in libreria</button>' : ''}
       ${b.status === 'read' && !b.readAt ? '<button class="btn ghost wide" data-act="readdate">Aggiungi quando l\'hai letto</button>' : ''}
       ${b.list && !(Number(b.price) > 0) ? '<button class="btn ghost wide" data-act="price">Aggiungi il prezzo di copertina</button>' : ''}
@@ -3642,11 +3643,75 @@ function askEdition(same, fresh, onNew) {
   $('ed-title').textContent = 'Ne avete già uno';
   $('ed-body').innerHTML = `<div class="ed-pair"><div>${coverHtml(same, true)}<b>${edWhose(same)}</b><span>${esc(edLabel(same))}</span></div><div>${fresh.cover ? coverHtml({ ...fresh, id: '' }, true) : '<span class="cover big ed-q">?</span>'}<b>Questo</b><span>${esc(twin ? 'Stesso ISBN' : edLabel(fresh))}</span></div></div>
     <p class="hint">«${esc(same.title)}»${esc(when)}. ${twin ? 'Il codice è lo stesso: può essere una seconda copia o una ristampa.' : 'Se la copertina o l\'editore sono diversi, è un\'altra edizione.'}</p>`;
+  $('ed-open').textContent = 'Apri il vostro';
+  $('ed-new').className = 'btn primary wide';
   $('ed-new').textContent = twin ? 'Aggiungi un\'altra copia' : 'È un\'altra edizione: aggiungila';
   $('ed-list').innerHTML = '';
   $('ed-new').hidden = $('ed-open').hidden = false;
   show('ed-dialog');
 }
+/* ---------- Dalla biblioteca a casa nostra (v110) ----------
+   Un libro già passato dalla biblioteca e poi comprato o ricevuto in regalo resta la stessa scheda, così non si perdono voto,
+   letture, citazioni, appunti e immagini. b.daBiblio = { presoIl, restituitoIl } ricorda da dove era passato.
+   fresh = i dati della copia nuova, se è un'altra edizione: editore, anno, pagine, ISBN e copertina diventano i suoi. */
+const restore = (b, prev) => { for (const k of Object.keys(b)) delete b[k]; Object.assign(b, prev, { updatedAt: Date.now() }); };
+const otherEdition = (b, f) => Boolean(f && ((f.isbn && b.isbn && f.isbn !== b.isbn) || (f.publisher && b.publisher && !norm(f.publisher).includes(norm(b.publisher)) && !norm(b.publisher).includes(norm(f.publisher)))));
+function ownLib(b, gift, fresh) {
+  b.daBiblio = { presoIl: b.presoIl || '', restituitoIl: b.restituitoIl || '' };
+  Object.assign(b, { biblioteca: false, media: ['paper'], presoIl: '', scadenza: '', restituitoIl: '' });
+  if (gift) { b.regalatoIl = today(); b.boughtAt = ''; } else if (!b.boughtAt) b.boughtAt = today();
+  if (otherEdition(b, fresh)) for (const k of ['isbn', 'publisher', 'year', 'pages']) b[k] = fresh[k] || '';
+  else if (fresh && fresh.isbn && !b.isbn) b.isbn = fresh.isbn;
+  if (fresh && fresh.cover) b.cover = fresh.cover;
+  b.updatedAt = Date.now();
+}
+function borrowAgain(b) { b.restituitoIl = ''; b.presoIl = today(); b.scadenza = addDays(today(), LIB_DAYS); b.updatedAt = Date.now(); }
+const hadLib = (b) => (b.restituitoIl ? 'preso in biblioteca' + (b.presoIl ? ' ' + whenLib(b.presoIl) : '') + ' e restituito il ' + shortDate(b.restituitoIl) : 'in prestito dalla biblioteca' + (b.scadenza ? ' fino al ' + shortDate(b.scadenza) : ''));
+function whenLib(iso) { const m = new Date(iso + 'T12:00:00').toLocaleDateString('it-IT', { month: 'long', year: 'numeric' }); return (/^[ao]/.test(m) && !/^o/.test(m) ? 'ad ' : 'a ') + m; }
+const keptText = (b) => { const n = (typeof imagesOf === 'function' ? imagesOf(b).length : 0), L = [Object.keys(votesOf(b)).length ? 'voto' : '', readsOf(b).length ? 'letture' : '', (b.quotes || []).length ? 'citazioni' : '', (b.pensieri || []).length ? 'pensieri' : '', n ? 'immagini' : ''].filter(Boolean); return L.length ? 'Restano ' + (L.length > 1 ? L.slice(0, -1).join(', ') + ' e ' + L[L.length - 1] : L[0]) + '.' : ''; };
+const libLine = (b) => { const d = b.daBiblio; return d ? (b.status === 'read' ? 'Letto prima dalla biblioteca' : 'Preso prima in biblioteca') + (d.presoIl ? ', ' + whenLib(d.presoIl) : '') + '.' : ''; };
+const ownButtons = (id, again) => `<div class="own-acts"><button type="button" class="btn primary" data-own="buy" data-own-id="${esc(id)}">Comprato</button><button type="button" class="btn primary" data-own="gift" data-own-id="${esc(id)}">Regalato</button>${again ? `<button type="button" class="btn ghost wide" data-own="again" data-own-id="${esc(id)}">Ripreso in prestito</button>` : ''}</div>`;
+function ownPair(b, fresh) {
+  const diff = otherEdition(b, fresh);
+  return (diff ? `<div class="ed-pair"><div>${coverHtml(b, true)}<b>Della biblioteca</b><span>${esc(edLabel(b))}</span></div><div>${coverHtml({ ...fresh, id: '', title: fresh.title || b.title }, true)}<b>Questo</b><span>${esc(edLabel(fresh))}</span></div></div>` : `<div class="own-one">${coverHtml(b, true)}</div>`)
+    + `<p class="twin-t">${esc(b.title)}</p><p class="hint own-hint">${b.restituitoIl ? 'L\'avevate' : 'L\'avete'} ${esc(hadLib(b))}. ${esc(keptText(b))}${diff ? ' È un\'altra edizione: se è vostro, editore, anno e copertina diventano quelli della vostra copia.' : ''}</p>`;
+}
+function askOwn(b, fresh, apart) {
+  edAsk = { own: b, fresh, onNew: apart };
+  $('ed-title').textContent = b.restituitoIl ? 'Questo lo conoscete già. Ora è vostro?' : 'È quello della biblioteca. Ora è vostro?';
+  $('ed-body').innerHTML = ownPair(b, fresh) + ownButtons(b.id, b.restituitoIl);
+  $('ed-new').textContent = 'È un altro libro: aggiungilo a parte';
+  $('ed-new').hidden = !apart;
+  $('ed-new').className = 'btn ghost wide';
+  $('ed-open').textContent = 'Apri la scheda';
+  $('ed-open').hidden = false;
+  $('ed-list').innerHTML = '';
+  show('ed-dialog');
+}
+function chooseOwn(how) {
+  const b = edAsk && edAsk.own, fresh = edAsk && edAsk.fresh;
+  if (!b) return;
+  const prev = { ...b };
+  if (how === 'again') borrowAgain(b); else ownLib(b, how === 'gift', fresh);
+  saveState(); hide('ed-dialog'); renderList();
+  if (how === 'again') openView(b);
+  else { hide('view'); openBook(b, { banner: 'Ora è vostro: voto, letture e appunti ci sono ancora. Scegliete di chi è e dove sta.' }); }
+  toast(how === 'again' ? 'Di nuovo in prestito fino al ' + shortDate(b.scadenza) : 'Spostato in libreria', 'Annulla', () => { restore(b, prev); saveState(); hide('book'); renderList(); openView(b); });
+}
+// In raffica la domanda arriva nel riepilogo; finché non si risponde il libro resta com'è.
+function chooseBatchOwn(id, how) {
+  const it = batch.items.find((x) => x.own && x.id === id), b = state.books.find((x) => x.id === id);
+  if (!it || !b) return;
+  it.own = false;
+  batch.items = batch.items.filter((x) => !(x.own && x.id === id)); // preso due volte: codice e copertina
+  if (how === 'buy' || how === 'gift') {
+    ownLib(b, how === 'gift', it.fresh);
+    if (it.later) { for (const change of it.later) change(b); it.later = null; }
+  } else { if (how === 'again') borrowAgain(b); it.id = ''; it.state = 'dup'; }
+  saveState(); renderBatch(); renderList();
+  if (!batch.items.some((x) => x.own)) askBatchOwners();
+}
+const libMatch = (d) => { const s = findSameBook(d); return s && isLib(s) ? s : null; };
 function askLink(b) {
   edAsk = { link: b };
   $('ed-title').textContent = 'Quale libro è un\'altra edizione?';
@@ -3821,7 +3886,7 @@ function redoShot() {
   else {
     it.drop = true;
     batch.items = batch.items.filter((x) => x !== it);
-    if (it.id) { state.books = state.books.filter((b) => b.id !== it.id); saveState(); renderList(); }
+    if (it.id && !it.own) { state.books = state.books.filter((b) => b.id !== it.id); saveState(); renderList(); } // un libro della biblioteca già inserito non si tocca
   }
   setCover(true); renderBatchBar();
   setScanStatus('Rifacciamola: riempi il riquadro e tocca «Scatta»');
@@ -3869,7 +3934,8 @@ async function coverFromScanner(canvas) {
     openBook({ ...d, cover, genres: s2.genres }, { banner: (edOf ? 'Un\'altra edizione, riconosciuta' : 'Riconosciuto') + ' dalla foto della copertina: controlla i dati prima di salvare.' });
     };
     if (edOf || !same) return go();
-    if (isLib(same) || same.list) return openDup(same);
+    if (isLib(same)) return askOwn(same, { ...d, cover }, () => { edOf = same.id; go(); });
+    if (same.list) return openDup(same);
     // L'ISBN trovato partendo dalla copertina può essere quello dell'edizione più comune: se è un'altra edizione non si tiene.
     return askEdition(same, { ...d, cover, isbn: d.isbn === same.isbn ? '' : d.isbn }, () => { edOf = same.id; if (d.isbn === same.isbn) d.isbn = ''; go(); });
   } catch (e) {
@@ -3926,6 +3992,8 @@ async function handleIsbn(isbn, again) {
     return;
   }
   if (!data.cover) data.cover = await probeCover(isbn);
+  const lent = again || edOf ? null : libMatch(data);
+  if (lent) return askOwn(lent, { ...data, isbn }, () => { edOf = lent.id; handleIsbn(isbn, true); });
   const s = suggestGenres(data.subjects, data.authors, data.description);
   const note = s.source === 'author' ? 'suggerito dai tuoi libri di ' + firstAuthor(data.authors)
     : s.source === 'catalog' ? 'suggerito dal catalogo, correggilo se serve' : 'scegline uno o più';
@@ -4099,7 +4167,7 @@ async function readPrinted(canvas) {
 const scanHint = () => (viewMode === 'lib' ? 'Codice coperto dall\'etichetta? Inquadra la copertina e tocca «Foto copertina»' : 'Inquadra il codice a barre sul retro del libro');
 async function openScanner(mode) {
   setScanMode(mode === 'check' || mode === 'batch' ? mode : 'add');
-  show('scanner');
+  show('scanner'); hide('toast');
   setScanStatus('Avvio la fotocamera…');
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
     setScanStatus('Fotocamera non disponibile qui. Usa «Leggi l\'ISBN scritto» o «Scrivi l\'ISBN».');
@@ -4238,6 +4306,12 @@ function batchCode(isbn, code) {
   if (dup) {
     if (navigator.vibrate) navigator.vibrate([40, 60, 40]);
     flashFrame('dup');
+    if (isLib(dup) && (viewMode !== 'lib' || dup.restituitoIl)) {
+      batch.items.push({ isbn, code, state: 'ok', id: dup.id, own: true, fresh: null });
+      setScanStatus('«' + dup.title + '» l\'avevate dalla biblioteca: alla fine scegli');
+      renderBatchBar();
+      return;
+    }
     setScanStatus((dup.list ? 'Già tra i desideri: ' : isLib(dup) ? 'Già in Biblioteca: ' : 'Già in libreria: ') + '«' + (dup.title || isbn) + '»');
     return;
   }
@@ -4285,6 +4359,7 @@ async function batchLookup(item) {
       await enrichFromCatalogs(d);
       if (item.drop) return;
       const same = findSameBook(d);
+      if (same && isLib(same) && (!item.lib || same.restituitoIl)) { delete d._subjects; Object.assign(item, { own: true, id: same.id, isbn: same.isbn || '', fresh: { ...d, cover }, state: 'ok' }); return; }
       if (same) { item.twin = same.id; d.opera = edKey(same); d.forse = same.id; if (d.isbn === same.isbn) d.isbn = ''; }
       const subj = d._subjects; delete d._subjects;
       const b = { id: newId(), addedAt: Date.now(), updatedAt: Date.now(), owners: [], list: '', status: '', ...(item.lib ? libNew() : {}), ...d, cover,
@@ -4322,6 +4397,12 @@ async function batchLookup(item) {
   let b = item.id ? state.books.find((x) => x.id === item.id) : null;
   if (!b) {
     if (state.books.some((x) => x.isbn === item.isbn)) { item.state = 'ok'; return; }
+    const lent = found && !found.list ? libMatch(found) : null;
+    if (lent && (!item.lib || lent.restituitoIl)) {
+      if (!found.cover) found.cover = await probeCover(item.isbn);
+      Object.assign(item, { own: true, id: lent.id, fresh: { ...found, isbn: item.isbn }, state: 'ok' });
+      return;
+    }
     b = { id: newId(), addedAt: Date.now(), isbn: item.isbn, title: '', genres: [], owners: [], list: '', status: '', ...(item.lib ? libNew() : {}) };
     state.books.push(b);
     item.id = b.id;
@@ -4355,12 +4436,12 @@ async function batchWorker(own) {
       try { await batchLookup(item); } finally { item.busy = false; }
       if (item.drop) continue;
       const b = state.books.find((x) => x.id === item.id);
-      if (b && item.later) { for (const change of item.later) change(b); item.later = null; b.updatedAt = Date.now(); saveState(); }
+      if (b && item.later && !item.own) { for (const change of item.later) change(b); item.later = null; b.updatedAt = Date.now(); saveState(); }
       if (scan.mode === 'batch' && !$('scanner').hidden && b) {
         const lastOne = batch.items[batch.items.length - 1] === item;
         batch.needCover = lastOne && item.state === 'notfound' && item.isbn && canCoverAI() ? item : null;
         if (batch.needCover) setCover(true);
-        if (!scan.shooting) setScanStatus(item.twin ? '✓ ' + b.title + ': ne avete già uno, alla fine scegli' : item.state === 'ok' ? '✓ ' + (b.title || item.isbn) : batch.needCover ? 'I cataloghi non lo conoscono: gira il libro, riempi il riquadro e tocca «Scatta»' : 'Non trovato: lo completi alla fine');
+        if (!scan.shooting) setScanStatus(item.own ? '«' + b.title + '» l\'avevate dalla biblioteca: alla fine scegli' : item.twin ? '✓ ' + b.title + ': ne avete già uno, alla fine scegli' : item.state === 'ok' ? '✓ ' + (b.title || item.isbn) : batch.needCover ? 'I cataloghi non lo conoscono: gira il libro, riempi il riquadro e tocca «Scatta»' : 'Non trovato: lo completi alla fine');
       }
       else if (scan.mode === 'batch' && !$('scanner').hidden && item.state === 'dup') setScanStatus('Quella copertina è di un libro che avete già');
       else if (scan.mode === 'batch' && !$('scanner').hidden && item.state === 'failed' && !item.isbn) setScanStatus('Copertina non letta: riprova con più luce');
@@ -4373,7 +4454,7 @@ async function batchWorker(own) {
   refreshColors();
 }
 
-const batchBooks = () => batch.items.map((it) => [it, state.books.find((b) => b.id === it.id)]).filter(([it, b]) => b || it.state === 'wait');
+const batchBooks = () => batch.items.filter((it) => !it.own).map((it) => [it, state.books.find((b) => b.id === it.id)]).filter(([it, b]) => b || it.state === 'wait');
 
 function renderBatchBar() {
   const on = scan.mode === 'batch';
@@ -4391,10 +4472,12 @@ function renderBatch() {
   const wait = rows.filter(([it]) => it.state === 'wait').length;
   const todo = rows.filter(([it, b]) => b && (it.state !== 'ok' || isIncomplete(b)));
   const offline = rows.filter(([it]) => it.state === 'failed').length;
-  $('batch-title').textContent = books.length === 1 ? '1 libro aggiunto' : books.length + ' libri aggiunti';
+  const owns = batch.items.filter((it) => it.own).map((it) => [it, state.books.find((x) => x.id === it.id)]).filter(([, b]) => b);
+  $('batch-own').innerHTML = owns.length ? `<p class="view-label">Dalla biblioteca: ${owns.length === 1 ? 'ora è vostro' : 'ora sono vostri'}?</p>` + owns.map(([it, b]) => `<div class="twin">${ownPair(b, it.fresh)}${ownButtons(b.id, b.restituitoIl)}<button type="button" class="link-btn" data-own="no" data-own-id="${esc(b.id)}">Lascia com'è</button></div>`).join('') : '';
+  $('batch-title').textContent = !books.length && owns.length ? 'Raffica' : books.length === 1 ? '1 libro aggiunto' : books.length + ' libri aggiunti';
   $('batch-info').textContent = wait ? 'Sto ancora cercando ' + (wait === 1 ? '1 libro' : wait + ' libri') + '…'
     : todo.length ? (todo.length === 1 ? '1 libro ha' : todo.length + ' libri hanno') + ' dati da completare: sono in cima, toccali per sistemarli.'
-    : books.length ? 'Tutti completi. Tocca un libro se vuoi controllarlo.' : 'Nessun libro in questa raffica.';
+    : books.length ? 'Tutti completi. Tocca un libro se vuoi controllarlo.' : owns.length ? 'Nessun libro nuovo.' : 'Nessun libro in questa raffica.';
   $('batch-retry').hidden = !offline || wait > 0;
   const all = (test) => books.length > 0 && books.every(test);
   $('batch-owners-now').textContent = assignCount('owners');
@@ -4617,7 +4700,7 @@ function openBatch() {
   hide('scanner');
   renderBatch();
   show('batch');
-  askBatchOwners();
+  if (!batch.items.some((x) => x.own)) askBatchOwners(); // prima si decide dei libri della biblioteca
 }
 
 /* (v103) Finita la raffica, due domande leggere: di chi sono i libri e dove stanno.
@@ -5677,6 +5760,7 @@ async function init() {
     if (btn.dataset.act === 'reads-new') { b.reads = [...readsOf(b), { id: newId(), who: readerFor(b), start: '', end: '' }]; renderView(b); return; }
     if (btn.dataset.act === 'reads-del') { b.reads = readsOf(b).filter((r) => r.id !== btn.dataset.r); b.updatedAt = Date.now(); saveState(); renderView(b); return; }
     if (btn.dataset.act === 'reveal') { claimRevealed.add(b.id); renderView(b); renderList(); return; }
+    if (btn.dataset.act === 'lib-own') { askOwn(b); return; }
     if (btn.dataset.act.startsWith('lib-')) {
       const act = btn.dataset.act;
       const prev = { restituitoIl: b.restituitoIl, scadenza: b.scadenza, presoIl: b.presoIl, biblioteca: b.biblioteca, media: b.media };
@@ -5684,10 +5768,6 @@ async function init() {
       if (act === 'lib-back') { b.restituitoIl = today(); msg = 'Restituito: resta tra i «Restituiti»'; }
       if (act === 'lib-renew') { b.scadenza = addDays(b.scadenza && daysTo(b.scadenza) > 0 ? b.scadenza : today(), LIB_DAYS); msg = 'Rinnovato fino al ' + shortDate(b.scadenza); }
       if (act === 'lib-again') { b.restituitoIl = ''; b.presoIl = today(); b.scadenza = addDays(today(), LIB_DAYS); msg = 'Di nuovo in prestito fino al ' + shortDate(b.scadenza); }
-      if (act === 'lib-bought') {
-        if (!confirm('Spostare «' + (b.title || 'il libro') + '» in Libreria? Letture, voto, citazioni e campi del post restano.')) return;
-        b.biblioteca = false; b.media = ['paper']; if (!b.boughtAt) b.boughtAt = today(); msg = 'Spostato in libreria';
-      }
       b.updatedAt = Date.now(); saveState(); renderList(); renderView(b);
       toast(msg, 'Annulla', () => { Object.assign(b, prev); b.updatedAt = Date.now(); saveState(); renderList(); renderView(b); });
       return;
@@ -6011,6 +6091,8 @@ async function init() {
     const s = btn.classList.contains('on') ? '' : btn.dataset.status;
     batchApply((b) => setStatus(b, s, { bulk: true }));
   });
+  $('batch-own').addEventListener('click', (e) => { const o = e.target.closest('[data-own]'); if (o) chooseBatchOwn(o.dataset.ownId, o.dataset.own); });
+  $('ed-body').addEventListener('click', (e) => { const o = e.target.closest('[data-own]'); if (o) chooseOwn(o.dataset.own); });
   $('batch-twins').addEventListener('click', (e) => {
     const k = e.target.closest('[data-twin-keep]'), d = e.target.closest('[data-twin-drop]');
     if (!k && !d) return;
@@ -6025,7 +6107,7 @@ async function init() {
     toast(k ? 'Tenuta come altra edizione.' : 'Tolto: resta quello che avevate.');
   });
   $('ed-new').addEventListener('click', () => { const f = edAsk && edAsk.onNew; hide('ed-dialog'); if (f) f(); });
-  $('ed-open').addEventListener('click', () => { const b = edAsk && edAsk.same; hide('ed-dialog'); if (b) openView(b); });
+  $('ed-open').addEventListener('click', () => { const b = edAsk && (edAsk.same || edAsk.own); hide('ed-dialog'); if (b) openView(b); });
   $('ed-cancel').addEventListener('click', () => { edOf = null; hide('ed-dialog'); });
   $('ed-dialog').addEventListener('input', (e) => { if (e.target.id === 'ed-q') renderLinkList(); });
   $('ed-list').addEventListener('click', (e) => {

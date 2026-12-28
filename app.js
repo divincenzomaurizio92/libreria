@@ -20,7 +20,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 
 /* Numero di versione: va aumentato a ogni modifica, qui e nei ?v= di index.html,
    così il telefono scarica i file nuovi invece di usare quelli in memoria. */
-const APP_VERSION = 108; // va tenuto uguale al numero in version.json
+const APP_VERSION = 109; // va tenuto uguale al numero in version.json
 
 const STORAGE_KEY = 'libreria.v1';
 const DEFAULT_GENRES = [
@@ -3668,8 +3668,27 @@ function findSameBook(d) {
   return state.books.find((b) => norm(b.title) === t && (!a || !b.authors || norm(firstAuthor(b.authors)) === a) && !volClash(b, { ...d, series: d.series || '' })) || null;
 }
 /* Con l'ISBN trovato si completano dai cataloghi trama, genere e quello che manca (la copertina resta la foto). */
+/* (v109) La copertina si legge senza ricerca sul web (2 secondi invece di 5-9, e costa meno); il resto viene da Google Books, gratis.
+   ISBN, anno e pagine si prendono solo se l'editore è lo stesso: se no sarebbero di un'altra edizione. */
+async function enrichByTitle(d) {
+  if (d.isbn || !d.title) return d;
+  try {
+    const main = d.title.split(/\s*[:(–—]\s*|\s+-\s+/)[0].trim() || d.title, t = norm(main), last = lastName(d.authors);
+    const data = await getJson(googleUrl('maxResults=20&q=' + encodeURIComponent('intitle:' + JSON.stringify(main) + (d.authors ? ' inauthor:' + JSON.stringify(firstAuthor(d.authors)) : ''))), 4000);
+    const hits = (data.items || []).map(fromGoogleItem).filter((x) => { const n = norm(x.title); return n && t && (n.startsWith(t) || t.startsWith(n)) && (!last || norm(x.authors).includes(last)) && !(d.seriesNum && x.seriesNum && Number(d.seriesNum) !== Number(x.seriesNum)); });
+    const pub = (x) => norm(cleanPublisher(x || '')), p = pub(d.publisher);
+    const same = p ? hits.filter((x) => { const q = pub(x.publisher); return q && (q.includes(p) || p.includes(q)); }) : [];
+    const ed = same.length && (d.year ? same.find((x) => String(x.year) === String(d.year)) : same.find((x) => x.isbn && x.pages) || same[0]);
+    if (ed) for (const k of ['isbn', 'year', 'pages', 'subtitle']) if (!d[k] && ed[k]) d[k] = ed[k];
+    const it = hits.find((x) => x.description && x.lang === (d.lang || 'it')) || {};
+    if (!d.plot && it.description) { d.plot = it.description; d.plotTried = true; }
+    if (!d.authors && hits[0]) d.authors = hits[0].authors || '';
+    d._subjects = hits.flatMap((x) => x.subjects || []).slice(0, 12);
+  } catch (e) { /* restano i dati letti dalla copertina */ }
+  return d;
+}
 async function enrichFromCatalogs(d) {
-  if (!d.isbn) return d;
+  if (!d.isbn) return enrichByTitle(d);
   try {
     const { data } = await lookupIsbn(d.isbn);
     if (!data) return d;
@@ -3687,7 +3706,7 @@ function grabFrame() {
   return imageToCanvas(v, 1600);
 }
 /* ---------- Foto della copertina (v108) ----------
-   Primo tocco: il riquadro diventa verticale. Secondo tocco: per circa un secondo si guardano più fotogrammi e si tiene il più
+   Primo tocco: il riquadro diventa verticale. Secondo tocco: si prende il fotogramma più
    nitido, ritagliato sul riquadro. Se è mosso non si manda al Bibliotecario, così non si spende per una foto inutile. */
 function setCover(on) {
   scan.cover = on;
@@ -3698,6 +3717,7 @@ function setCover(on) {
   $('scan-type').hidden = $('scan-print').hidden = on;
   scan.lastHit = Date.now(); scan.coach = false;
   layoutFrame();
+  watchCover();
 }
 function layoutFrame() {
   $('scanner').style.setProperty('--below', ($('scanner').querySelector('.scan-bottom').offsetHeight + 8) + 'px');
@@ -3744,34 +3764,45 @@ function sharpness(cv) {
   for (let q = 0; q < w; q += 2) line(q, w, hh);
   return Math.min(across, all ? lost / all : 0);
 }
-const BLUR_MIN = 0.3;
-async function shootCover() {
+const SHARP_OK = 0.3, BLUR_MIN = 0.25;
+/* (v109) Lo scatto è istantaneo: con il riquadro verticale aperto si guardano già i fotogrammi in arrivo e se ne tengono pochi.
+   Al tocco si prende il più nitido dell'ultimo mezzo secondo; si aspetta ancora un attimo solo se sono tutti mossi. */
+function watchCover() {
+  clearInterval(scan.watchT);
+  scan.ring = [];
+  if (scan.cover) scan.watchT = setInterval(() => { if (!scan.cover || !scan.stream) return clearInterval(scan.watchT); if (!scan.paused && !scan.shooting) keepFrame(); }, 170);
+}
+function keepFrame() {
   const v = $('video');
+  if (v.readyState < 2 || !v.videoWidth) return null;
+  const [x, y, w, hh] = frameRect(v), k = Math.min(1, 1600 / Math.max(w, hh));
+  // Tre tele che girano: niente memoria nuova a ogni fotogramma.
+  const cv = scan.ring.length >= 3 ? scan.ring.shift().cv : document.createElement('canvas');
+  cv.width = Math.round(w * k); cv.height = Math.round(hh * k);
+  cv.getContext('2d').drawImage(v, x, y, w, hh, 0, 0, cv.width, cv.height);
+  const f = { cv, s: sharpness(cv), at: Date.now() };
+  scan.ring.push(f);
+  return f;
+}
+async function shootCover() {
   if (scan.shooting) return null;
   scan.shooting = true;
-  $('scan-cover').disabled = true;
-  setScanStatus('Tieni fermo…');
   try {
-    let best = null, top = -1;
-    const [x, y, w, hh] = frameRect(v), until = Date.now() + 1200;
-    while (Date.now() < until && scan.stream) {
-      const cv = document.createElement('canvas'), k = Math.min(1, 1600 / Math.max(w, hh));
-      cv.width = Math.round(w * k); cv.height = Math.round(hh * k);
-      cv.getContext('2d').drawImage(v, x, y, w, hh, 0, 0, cv.width, cv.height);
-      const s = sharpness(cv);
-      if (s > top) { top = s; best = cv; }
-      await new Promise((r) => setTimeout(r, 90));
-    }
-    if (!best || !scan.stream) return null;
-    if (top < BLUR_MIN && !scan.force) {
+    const t0 = Date.now(), best = () => scan.ring.filter((f) => t0 - f.at < 550).sort((p, q) => q.s - p.s)[0];
+    keepFrame();
+    let f = best();
+    while ((!f || f.s < SHARP_OK) && Date.now() - t0 < 500 && scan.stream) { await new Promise((r) => setTimeout(r, 60)); keepFrame(); f = best(); }
+    if (!f || !scan.stream) return null;
+    if (f.s < BLUR_MIN && !scan.force) {
       scan.force = true; // al secondo tentativo passa comunque: certe copertine sono sfumate di loro
       flashFrame('dup');
-      setScanStatus('È venuta mossa e non l\'ho mandata. Allontana un po\' il telefono, tieni fermo e scatta di nuovo.');
+      setScanStatus('Mossa, non l\'ho mandata: tieni fermo e tocca di nuovo «Scatta»');
       return null;
     }
     scan.force = false;
-    return best;
-  } finally { scan.shooting = false; $('scan-cover').disabled = false; }
+    scan.ring = []; // questa tela ora è della foto: le prossime saranno nuove
+    return f.cv;
+  } finally { scan.shooting = false; }
 }
 async function coverTap() {
   if (scan.paused && scan.mode !== 'check') return;
@@ -3780,31 +3811,18 @@ async function coverTap() {
   const cv = await shootCover();
   if (cv) coverFromScanner(cv);
 }
-/* In raffica l'ultima foto aspetta qualche secondo prima di essere letta: se non piace si rifà senza spendere. */
-function releaseShot() {
-  clearTimeout(scan.holdT);
-  $('scan-shot').hidden = true;
-  const it = batch.held;
-  batch.held = null;
-  if (it && it.state === 'hold') { it.state = 'wait'; renderBatchBar(); runBatch(); }
-}
-function holdShot(item, cv) {
-  releaseShot();
-  item.state = 'hold';
-  batch.held = item;
-  $('scan-shot-img').src = canvasThumb(cv);
-  $('scan-shot').hidden = false;
-  scan.holdT = setTimeout(releaseShot, 6000);
-  layoutFrame();
-}
+/* In raffica l'ultima foto resta in miniatura con «Rifai»: la lettura intanto è già partita. */
+function releaseShot() { $('scan-shot').hidden = true; batch.held = null; }
 function redoShot() {
-  clearTimeout(scan.holdT);
-  $('scan-shot').hidden = true;
   const it = batch.held;
-  batch.held = null;
+  releaseShot();
   if (!it) return;
-  it.photo = null;
-  if (it.isbn) { it.state = 'notfound'; batch.needCover = it; } else batch.items = batch.items.filter((x) => x !== it);
+  if (it.isbn && it.code) batch.needCover = it; // un codice sconosciuto ai cataloghi: si rifà solo la foto
+  else {
+    it.drop = true;
+    batch.items = batch.items.filter((x) => x !== it);
+    if (it.id) { state.books = state.books.filter((b) => b.id !== it.id); saveState(); renderList(); }
+  }
   setCover(true); renderBatchBar();
   setScanStatus('Rifacciamola: riempi il riquadro e tocca «Scatta»');
 }
@@ -3817,18 +3835,21 @@ async function coverFromScanner(canvas) {
     let item = batch.needCover;
     const again = Boolean(item);
     batch.needCover = null;
-    if (item) item.photo = canvas;
-    else { item = { isbn: '', state: 'hold', id: '', photo: canvas, lib: viewMode === 'lib' }; batch.items.push(item); }
-    holdShot(item, canvas);
+    if (item) { item.code = true; item.photo = canvas; item.state = 'wait'; }
+    else { item = { isbn: '', state: 'wait', id: '', photo: canvas, lib: viewMode === 'lib' }; batch.items.push(item); }
+    batch.held = item;
+    $('scan-shot-img').src = canvasThumb(canvas);
+    $('scan-shot').hidden = false;
     if (again) setCover(false); // era la foto di un libro con il codice: si torna ai codici
-    setScanStatus('Copertina presa. Avanti il prossimo: la leggo intanto');
+    setScanStatus('Presa! Avanti il prossimo');
     renderBatchBar();
+    runBatch();
     return;
   }
   scan.paused = true;
   setScanStatus('✨ Il Bibliotecario legge la copertina…');
   try {
-    const { libro, cover } = await coverAI(canvas, true);
+    const { libro, cover } = await coverAI(canvas, false);
     const d = bookFromCover(libro);
     const same = findSameBook(d);
     if (scan.mode === 'check') {
@@ -4121,6 +4142,7 @@ async function toggleZoom() {
 async function scanTick() {
   const video = $('video');
   if (scan.busy || scan.paused || scan.shooting || !scan.stream || video.readyState < 2 || !video.videoWidth) return;
+  if (scan.cover && (scan.skip = ((scan.skip || 0) + 1) % 4)) return; // con le copertine il codice si cerca più di rado: conta la fluidità
   scan.busy = true;
   try {
     const text = await readFrame(video, video.videoWidth, video.videoHeight);
@@ -4244,8 +4266,9 @@ async function batchLookup(item) {
   if (item.photo) {
     // Copertina fotografata nella raffica: la legge il Bibliotecario, poi i cataloghi completano.
     try {
-      const { libro, cover } = await coverAI(item.photo, true);
+      const { libro, cover } = await coverAI(item.photo, false);
       item.photo = null;
+      if (item.drop) return;
       const d = bookFromCover(libro);
       const fill = item.id && state.books.find((x) => x.id === item.id);
       if (fill) {
@@ -4259,9 +4282,10 @@ async function batchLookup(item) {
         return;
       }
       // (v107) Stesso titolo e autore: può essere un'altra edizione. Si aggiunge sempre e nel riepilogo si decide.
+      await enrichFromCatalogs(d);
+      if (item.drop) return;
       const same = findSameBook(d);
       if (same) { item.twin = same.id; d.opera = edKey(same); d.forse = same.id; if (d.isbn === same.isbn) d.isbn = ''; }
-      await enrichFromCatalogs(d);
       const subj = d._subjects; delete d._subjects;
       const b = { id: newId(), addedAt: Date.now(), updatedAt: Date.now(), owners: [], list: '', status: '', ...(item.lib ? libNew() : {}), ...d, cover,
         genres: suggestGenres(subj, d.authors, d.plot).genres.filter((g) => state.genres.includes(g)) };
@@ -4315,19 +4339,27 @@ async function batchLookup(item) {
   saveState();
 }
 
+/* (v109) Fino a tre libri insieme: con le copertine ogni lettura dura qualche secondo, in fila si accumulavano. */
 async function runBatch() {
-  if (batch.running) return;
-  batch.running = true;
+  const b = batch;
+  b.workers = b.workers || 0;
+  const jobs = [];
+  while (b.workers < 3 && b.workers < b.items.filter((x) => x.state === 'wait').length) { b.workers++; jobs.push(batchWorker(b)); }
+  await Promise.all(jobs);
+}
+async function batchWorker(own) {
   try {
     let item;
-    while ((item = batch.items.find((x) => x.state === 'wait'))) {
-      await batchLookup(item);
+    while ((item = own.items.find((x) => x.state === 'wait' && !x.busy))) {
+      item.busy = true;
+      try { await batchLookup(item); } finally { item.busy = false; }
+      if (item.drop) continue;
       const b = state.books.find((x) => x.id === item.id);
       if (b && item.later) { for (const change of item.later) change(b); item.later = null; b.updatedAt = Date.now(); saveState(); }
       if (scan.mode === 'batch' && !$('scanner').hidden && b) {
         const lastOne = batch.items[batch.items.length - 1] === item;
         batch.needCover = lastOne && item.state === 'notfound' && item.isbn && canCoverAI() ? item : null;
-        if (batch.needCover && !batch.held) setCover(true);
+        if (batch.needCover) setCover(true);
         if (!scan.shooting) setScanStatus(item.twin ? '✓ ' + b.title + ': ne avete già uno, alla fine scegli' : item.state === 'ok' ? '✓ ' + (b.title || item.isbn) : batch.needCover ? 'I cataloghi non lo conoscono: gira il libro, riempi il riquadro e tocca «Scatta»' : 'Non trovato: lo completi alla fine');
       }
       else if (scan.mode === 'batch' && !$('scanner').hidden && item.state === 'dup') setScanStatus('Quella copertina è di un libro che avete già');
@@ -4335,7 +4367,8 @@ async function runBatch() {
       renderBatchBar();
       if (!$('batch').hidden) renderBatch();
     }
-  } finally { batch.running = false; }
+  } finally { own.workers--; }
+  if (own.workers) return;
   renderList();
   refreshColors();
 }
@@ -4346,8 +4379,8 @@ function renderBatchBar() {
   const on = scan.mode === 'batch';
   $('scan-batch-bar').hidden = !on;
   if (!on) return;
-  const n = batch.items.filter((x) => x.state !== 'dup').length, wait = batch.items.filter((x) => x.state === 'wait' || x.state === 'hold').length;
-  $('scan-batch-count').textContent = (n === 1 ? '1 libro' : n + ' libri') + (wait && !batch.held ? ' · ' + wait + ' in ricerca' : '');
+  const n = batch.items.filter((x) => x.state !== 'dup').length, wait = batch.items.filter((x) => x.state === 'wait').length;
+  $('scan-batch-count').textContent = (n === 1 ? '1 libro' : n + ' libri') + (wait ? ' · ' + wait + (batch.held ? '…' : ' in ricerca') : '');
   $('scan-batch-done').disabled = !n;
   layoutFrame();
 }
@@ -6259,7 +6292,7 @@ async function init() {
     let canvas;
     try { canvas = await fileToCanvas(file); } catch (err) { return toast('Foto non leggibile, riprova.'); }
     try {
-      const { libro, cover } = await coverAI(canvas, empty);
+      const { libro, cover } = await coverAI(canvas, false);
       current.book.cover = cover;
       if (empty) {
         const d = await enrichFromCatalogs(bookFromCover(libro));

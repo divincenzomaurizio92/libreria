@@ -114,6 +114,7 @@ async function syncNow() {
     cloud.lastSync = Date.now();
     saveSyncState();
     setCloudStatus('ok', '');
+    if (typeof fotoSync === 'function') fotoSync(); // le immagini in attesa partono dopo i libri
     if (changedLocally) { renderList(); refreshColors(); if (!$('view').hidden) { const b = state.books.find((x) => x.id === viewId); if (b) renderView(b); else hide('view'); } }
     if (typeof maybeRefreshDiscover === 'function') maybeRefreshDiscover(); // «Da scoprire»: una volta a settimana per tutta la famiglia
     if (typeof coverPriceQueue === 'function') setTimeout(coverPriceQueue, 20000); // prezzi di copertina dei desideri, piano piano

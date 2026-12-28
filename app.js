@@ -20,7 +20,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 
 /* Numero di versione: va aumentato a ogni modifica, qui e nei ?v= di index.html,
    così il telefono scarica i file nuovi invece di usare quelli in memoria. */
-const APP_VERSION = 105; // va tenuto uguale al numero in version.json
+const APP_VERSION = 106; // va tenuto uguale al numero in version.json
 
 const STORAGE_KEY = 'libreria.v1';
 const DEFAULT_GENRES = [
@@ -2319,6 +2319,7 @@ function renderView(b) {
     ${readsHtml(b)}
     ${thoughtsHtml(b)}
     ${quotesHtml(b)}
+    ${typeof imagesHtml === 'function' ? imagesHtml(b) : ''}
     ${links.length ? pricesHtml(b, isOwned(b) ? 'Prezzi nei negozi' : 'Dove comprarlo') : ''}
     ${b.list && claims[b.id] ? `<p class="view-claim">🎁 ${claimName(b.id) ? `Lo prende <strong>${esc(claimName(b.id))}</strong>` : 'Qualcuno ha già preso questo libro'}, dal link della lista.
       ${claimName(b.id) ? '' : '<button class="link-btn" data-act="reveal">Mostra chi</button>'}<button class="link-btn" data-act="unclaim">Rendilo di nuovo libero</button></p>` : ''}
@@ -2336,6 +2337,7 @@ function renderView(b) {
         <textarea id="post-copy-text" rows="8" readonly aria-label="Testo per lo Studio caroselli"></textarea>
       </div>
     </div>`;
+  if (typeof fotoFill === 'function') fotoFill($('view-body'));
 }
 
 /* «Copia per il post» (v89, formato v2 dalla v90): i dati del libro in JSON per lo Studio caroselli (post Instagram).
@@ -2440,6 +2442,7 @@ function renderDiary() {
   const others = readingNow().filter((x) => x.id !== b.id).slice(0, 5);
   $('diary-book').innerHTML = `${coverHtml(b, true)}<div><b>${esc(b.title || 'Senza titolo')}</b><span>${esc(firstAuthor(b.authors) || '')}</span></div>
     ${others.length ? `<div class="diary-others">${others.map((x) => `<button type="button" data-diary-book="${esc(x.id)}" aria-label="Passa a ${esc(x.title)}">${coverHtml(x, true)}</button>`).join('')}</div>` : ''}`;
+  diaryImages(b);
   const day = today(), isToday = (at) => at && new Date(at).toDateString() === new Date(day + 'T12:00:00').toDateString();
   const rows = [...quotesOf(b).map((q) => ({ k: 'quote', id: q.id, at: q.at || 0, t: '«' + q.text.replace(/^[«"“]+|[»"”]+$/g, '') + '»', page: q.page, who: q.who })),
     ...thoughtsOf(b).map((p) => ({ k: 'think', id: p.id, at: p.at || 0, t: p.text, page: p.page, who: p.who }))].sort((x, y) => y.at - x.at);
@@ -2447,6 +2450,13 @@ function renderDiary() {
   $('diary-list').innerHTML = `${ppl.length ? `<p class="view-label">Personaggi · ${ppl.length}</p><div class="chips">${ppl.map((p, i) => `<button type="button" class="chip" data-diary-del="who" data-k="${i}" aria-label="Togli ${esc(p)}">${esc(p)} <small>✕</small></button>`).join('')}</div>` : ''}
     ${rows.length ? `<p class="view-label">Raccolto finora · ${rows.length}</p>${rows.map((r) => `<div class="diary-row ${r.k}"><p>${esc(r.t)}</p><span>${esc([r.k === 'quote' ? 'Frase' : 'Pensiero', r.page ? 'p. ' + r.page : '', r.who || '', isToday(r.at) ? 'oggi' : quoteDay(r.at)].filter(Boolean).join(' · '))}</span><button type="button" class="link-btn" data-diary-del="${r.k}" data-k="${esc(r.id)}" aria-label="Elimina">Elimina</button></div>`).join('')}`
     : ppl.length ? '' : '<p class="hint diary-empty">Qui trovi tutto quello che raccogli durante la lettura. A libro finito ti serve per la recensione e per il post.</p>'}`;
+}
+function diaryImages(b) {
+  if (typeof imagesOf !== 'function') return;
+  const L = [...imagesOf(b)].sort((x, y) => (y.at || 0) - (x.at || 0));
+  $('diary-pics').innerHTML = L.length < FOTO_MAX ? fotoButtons() : '';
+  $('diary-pics-list').innerHTML = L.length ? `<p class="view-label">Immagini · ${L.length} di ${FOTO_MAX}</p>` + fotoGrid(b, L) : '';
+  fotoFill($('diary-pics-list'));
 }
 function diaryAdd(kind) {
   const b = state.books.find((x) => x.id === diaryId), text = $('diary-text').value.trim(), page = $('diary-page').value.trim();
@@ -4675,6 +4685,7 @@ function renameOwner(i, name) {
     // (v93) Anche letture e citazioni passano al nome nuovo.
     if (hasVoti(b) && b.voti[old]) { const { [old]: was, ...rest } = b.voti; b.voti = mergeVotes(rest, { [target]: was }); b.updatedAt = Date.now(); }
     for (const r of readsOf(b)) if (r.who === old) { r.who = target; b.updatedAt = Date.now(); }
+    for (const q of [...(Array.isArray(b.pensieri) ? b.pensieri : []), ...(Array.isArray(b.immagini) ? b.immagini : [])]) if (q.who === old) { q.who = target; b.updatedAt = Date.now(); }
     for (const q of (Array.isArray(b.quotes) ? b.quotes : [])) if (q.who === old) { q.who = target; b.updatedAt = Date.now(); }
   }
   // …e i suoi obiettivi di lettura.
@@ -4797,7 +4808,7 @@ function hide(id) { $(id).hidden = true; scheduleBackSync(); }
    Il gesto o il tasto indietro chiude prima ciò che è aperto sopra l'elenco (anteprima, scheda,
    modulo, scanner…), poi l'elenco filtrato da un'etichetta, e solo alla fine esce dall'app.
    Si ottiene tenendo nella cronologia del browser una voce "di guardia" finché qualcosa è aperto. */
-const LAYERS = ['qcard', 'qphoto', 'sugg', 'pick', 'review', 'diary', 'bulk', 'book', 'view', 'import', 'year', 'settings', 'manual', 'scanner', 'assign', 'batch', 'arrange', 'filter-sheet'];
+const LAYERS = ['foto-new', 'foto-view', 'qcard', 'qphoto', 'sugg', 'pick', 'review', 'diary', 'bulk', 'book', 'view', 'import', 'year', 'settings', 'manual', 'scanner', 'assign', 'batch', 'arrange', 'filter-sheet'];
 let backGuard = false;
 let backPending = false;
 let backQueued = false;
@@ -5483,6 +5494,7 @@ async function init() {
   $('bulk-delete').addEventListener('click', () => {
     const n = selected.size;
     if (!n || !window.confirm('Eliminare ' + (n === 1 ? '1 libro' : n + ' libri') + '? Non si può annullare.')) return;
+    if (typeof fotoDrop === 'function') for (const b of state.books) if (selected.has(b.id)) fotoDrop(b.id, imagesOf(b));
     state.books = state.books.filter((b) => !selected.has(b.id));
     saveState();
     hide('bulk');
@@ -5832,6 +5844,7 @@ async function init() {
     const i = state.books.findIndex((x) => x.id === b.id);
     if (i < 0) return;
     const removed = state.books.splice(i, 1)[0];
+    if (typeof fotoDrop === 'function') fotoDrop(removed.id, imagesOf(removed));
     saveState();
     renderList();
     hide('book');

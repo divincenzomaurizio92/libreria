@@ -8,15 +8,15 @@
 <script>document.documentElement.dataset.theme = 'night';</script>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Libreria">
-<link rel="manifest" href="manifest.webmanifest?v=105">
-<link rel="icon" href="icons/icon.svg?v=105" type="image/svg+xml">
-<link rel="apple-touch-icon" href="icons/icon-180.png?v=105">
+<link rel="manifest" href="manifest.webmanifest?v=106">
+<link rel="icon" href="icons/icon.svg?v=106" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-180.png?v=106">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="mobile-web-app-capable" content="yes">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;1,9..144,400;1,9..144,500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=105">
+<link rel="stylesheet" href="style.css?v=106">
 </head>
 <body>
 <div class="save-warning" id="save-warning" role="alert" hidden>⚠ Le ultime modifiche non sono salvate sul telefono. Scarica un backup dalle Impostazioni.</div>
@@ -482,6 +482,7 @@
       <label class="btn ghost wide">Ripristina da un backup
         <input type="file" id="backup-file" accept="application/json,.json" hidden>
       </label>
+      <button class="btn ghost wide" id="foto-zip">Scarica le immagini</button>
       <button class="btn ghost wide" id="export-csv">Esporta per Excel</button>
     </div>
     <div id="discarded-box"></div>
@@ -593,6 +594,23 @@
   </div>
 </section>
 
+<!-- ============ IMMAGINI DEI LIBRI (v106) ============ -->
+<section class="sheet foto-view" id="foto-view" hidden aria-label="Immagine">
+  <div class="sheet-head"><button class="btn ghost" id="foto-close">Chiudi</button><span class="hint" id="foto-count"></span><button class="btn ghost" id="foto-edit">Modifica</button></div>
+  <div class="foto-stage" id="foto-stage"><img id="foto-big" alt=""><p class="hint" id="foto-miss" hidden>La foto completa non è ancora qui: serve la rete, o deve finire di partire dall'altro telefono.</p></div>
+  <div class="foto-foot"><div id="foto-cap"></div>
+    <div class="row"><button class="btn ghost" id="foto-prev" aria-label="Precedente">‹</button><button class="btn ghost" id="foto-del" style="flex:1">Elimina</button><button class="btn ghost" id="foto-next" aria-label="Successiva">›</button></div></div>
+</section>
+<section class="sheet" id="foto-new" hidden aria-labelledby="foto-title">
+  <div class="sheet-head"><button class="btn ghost" id="foto-cancel">Annulla</button><h2 id="foto-title">Nuova immagine</h2><button class="btn primary" id="foto-save">Salva</button></div>
+  <div class="sheet-body">
+    <img id="foto-img" class="foto-preview" alt="Anteprima">
+    <div class="seg foto-seg" id="foto-tipo" role="group" aria-label="Che cos'è"></div>
+    <textarea id="foto-text" rows="2" placeholder="Didascalia (facoltativa)" aria-label="Didascalia"></textarea>
+    <input id="foto-page" type="text" inputmode="numeric" placeholder="Pagina (facoltativa)" aria-label="Pagina">
+  </div>
+</section>
+
 <div class="select-bar" id="select-bar" hidden>
   <button class="btn ghost" id="select-cancel">Annulla</button>
   <span id="select-count">0 selezionati</span>
@@ -639,7 +657,7 @@
 <div class="toast" id="toast" hidden role="status"></div>
 <div class="update-bar" id="update-bar" hidden role="status"><span>C'è una versione nuova dell'app</span><button class="btn primary" id="update-go">Aggiorna</button></div>
 
-<script src="vendor/zxing.min.js?v=105"></script>
+<script src="vendor/zxing.min.js?v=106"></script>
 <!-- ============ CARTOLINA DELLA CITAZIONE ============ -->
 <section class="sheet" id="qcard" hidden aria-label="Cartolina della citazione">
   <div class="sheet-head">
@@ -683,6 +701,9 @@
         <button type="button" class="btn primary" data-diary-add="who">Personaggio</button>
       </div>
     </div>
+    <p class="diary-q">Oppure un'immagine</p>
+    <div id="diary-pics"></div>
+    <div id="diary-pics-list"></div>
     <div id="diary-list"></div>
   </div>
 </section>
@@ -707,8 +728,9 @@
   </div>
 </section>
 
-<script src="app.js?v=105"></script>
-<script src="vendor/supabase.min.js?v=105"></script>
-<script src="cloud.js?v=105"></script>
+<script src="app.js?v=106"></script>
+<script src="vendor/supabase.min.js?v=106"></script>
+<script src="cloud.js?v=106"></script>
+<script src="foto.js?v=106"></script>
 </body>
 </html>

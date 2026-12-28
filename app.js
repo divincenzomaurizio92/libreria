@@ -20,7 +20,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 
 /* Numero di versione: va aumentato a ogni modifica, qui e nei ?v= di index.html,
    così il telefono scarica i file nuovi invece di usare quelli in memoria. */
-const APP_VERSION = 110; // va tenuto uguale al numero in version.json
+const APP_VERSION = 111; // va tenuto uguale al numero in version.json
 
 const STORAGE_KEY = 'libreria.v1';
 const DEFAULT_GENRES = [
@@ -4709,7 +4709,7 @@ function openBatch() {
    per i desideri né per quelli che hanno già la risposta; quelli ancora in ricerca la ricevono appena trovati. */
 const ASSIGN = {
   owners: { title: 'Di chi sono?', one: 'Di chi è?', last: 'libreria.lastOwners', has: (b) => ownersOf(b).length > 0, get: (b) => ownersOf(b), values: () => state.owners },
-  place: { title: 'Dove stanno?', one: 'Dove sta?', last: 'libreria.lastPlace', has: (b) => Boolean(b.shelf), get: (b) => (b.shelf ? [b.shelf] : []), values: () => state.places },
+  place: { title: 'Dove sono?', one: 'Dov\'è?', last: 'libreria.lastPlace', has: (b) => Boolean(b.shelf), get: (b) => (b.shelf ? [b.shelf] : []), values: () => state.places },
 };
 const eList = (v) => (v.length > 1 ? v.slice(0, -1).join(', ') + ' e ' + v[v.length - 1] : v[0] || '');
 let asg = null; // { steps, at, kind, items, val: Map(voce → valori), start: Map, each, brush, adding }

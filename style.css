@@ -1429,3 +1429,22 @@ body[data-page="quotes"] .top { display: none; }
 .ed-item > span:last-child { color: var(--muted); font-size: 13px; line-height: 1.3; }
 .ed-acts { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 10px 0 4px; }
 #scan-status { text-wrap: balance; }
+
+/* ---------- v108: riquadro verticale per le copertine ---------- */
+.scan-frame span { transition: width .25s ease, height .25s ease; }
+.scanner.verticale .scan-frame { top: calc(84px + env(safe-area-inset-top)); bottom: var(--below, 280px); container-type: size; overflow: visible; }
+.scanner.verticale .scan-frame span { height: min(100cqh, 126cqw); width: min(66.7cqh, 84cqw); }
+.scanner .btn[hidden] { display: none; }
+.scan-shoot { display: flex; gap: 10px; margin-bottom: 10px; }
+.scan-shoot .btn { min-height: 54px; }
+.scan-shoot .scan-cover-btn { flex: 1; margin: 0; }
+.scan-shot { display: flex; align-items: center; gap: 8px; }
+.scan-shot[hidden] { display: none; }
+.scan-shot img { height: 48px; border-radius: 5px; }
+.verticale .scan-bottom p { font-size: 16px; min-height: 2.4em; line-height: 1.2; margin-bottom: 8px; display: grid; place-items: center; }
+.verticale .scan-batch-bar { margin-bottom: 8px; padding: 5px 5px 5px 16px; }
+.verticale .scan-batch-bar:has(.scan-shot:not([hidden])) { padding-left: 8px; }
+.verticale .scan-actions { display: none; }
+.verticale .scan-shoot { margin-bottom: 0; }
+@media (max-width: 380px) { .scan-top { gap: 8px; } .scan-top .btn { padding: 0 10px; } .scan-mode button { padding: 0 8px; font-size: 13px; } }
+@media (prefers-reduced-motion: reduce) { .scan-frame span { transition: none; } }

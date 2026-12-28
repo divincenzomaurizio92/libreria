@@ -20,7 +20,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 
 /* Numero di versione: va aumentato a ogni modifica, qui e nei ?v= di index.html,
    così il telefono scarica i file nuovi invece di usare quelli in memoria. */
-const APP_VERSION = 107; // va tenuto uguale al numero in version.json
+const APP_VERSION = 108; // va tenuto uguale al numero in version.json
 
 const STORAGE_KEY = 'libreria.v1';
 const DEFAULT_GENRES = [
@@ -3686,16 +3686,143 @@ function grabFrame() {
   if (!scan.stream || !v.videoWidth) return null;
   return imageToCanvas(v, 1600);
 }
+/* ---------- Foto della copertina (v108) ----------
+   Primo tocco: il riquadro diventa verticale. Secondo tocco: per circa un secondo si guardano più fotogrammi e si tiene il più
+   nitido, ritagliato sul riquadro. Se è mosso non si manda al Bibliotecario, così non si spende per una foto inutile. */
+function setCover(on) {
+  scan.cover = on;
+  scan.force = false;
+  $('scanner').classList.toggle('verticale', on);
+  $('scan-cover-label').textContent = on ? 'Scatta' : 'Foto copertina';
+  $('scan-back').hidden = !on;
+  $('scan-type').hidden = $('scan-print').hidden = on;
+  scan.lastHit = Date.now(); scan.coach = false;
+  layoutFrame();
+}
+function layoutFrame() {
+  $('scanner').style.setProperty('--below', ($('scanner').querySelector('.scan-bottom').offsetHeight + 8) + 'px');
+}
+// Il riquadro sullo schermo, tradotto in punti del video (che riempie lo schermo tagliando i bordi), con un po' di margine.
+function frameRect(v) {
+  const r = document.querySelector('.scan-frame span').getBoundingClientRect(), b = v.getBoundingClientRect();
+  const k = Math.max(b.width / v.videoWidth, b.height / v.videoHeight);
+  const ox = (b.width - v.videoWidth * k) / 2, oy = (b.height - v.videoHeight * k) / 2, m = r.width * 0.09;
+  const x0 = Math.max(0, (r.left - m - b.left - ox) / k), y0 = Math.max(0, (r.top - m - b.top - oy) / k);
+  const x1 = Math.min(v.videoWidth, (r.right + m - b.left - ox) / k), y1 = Math.min(v.videoHeight, (r.bottom + m - b.top - oy) / k);
+  return [x0, y0, x1 - x0, y1 - y0].map(Math.round);
+}
+/* Nitidezza: quanto si perde sfocando ancora un po' l'immagine. Una foto già mossa non perde quasi nulla (valore basso). */
+function sharpness(cv) {
+  const w = Math.round(cv.width / 2), hh = Math.round(cv.height / 2);
+  const t = scan.probe || (scan.probe = document.createElement('canvas')); t.width = w; t.height = hh;
+  const x = t.getContext('2d', { willReadFrequently: true }); x.drawImage(cv, 0, 0, w, hh);
+  const d = x.getImageData(0, 0, w, hh).data, g = new Float32Array(w * hh);
+  for (let i = 0; i < g.length; i++) g[i] = d[i * 4] * 0.3 + d[i * 4 + 1] * 0.59 + d[i * 4 + 2] * 0.11;
+  // Bordi orizzontali e verticali separati: il mosso di solito rovina una direzione sola, e conta la peggiore.
+  let all = 0, lost = 0;
+  // Media 3×3: toglie la grana e lascia i bordi.
+  const raw = g.slice();
+  for (let y = 1; y < hh - 1; y++) for (let q = 1, p = y * w + 1; q < w - 1; q++, p++) {
+    g[p] = (raw[p - w - 1] + raw[p - w] + raw[p - w + 1] + raw[p - 1] + raw[p] + raw[p + 1] + raw[p + w - 1] + raw[p + w] + raw[p + w + 1]) / 9;
+  }
+  // Quanto è sgranata: la differenza tipica tra punti vicini. Al buio la soglia sale, se no la grana sembra dettaglio.
+  const diffs = [];
+  for (let i = w + 1; i < g.length; i += 53) diffs.push(Math.abs(g[i] - g[i - 1]));
+  diffs.sort((p, q) => p - q);
+  const floor = Math.max(12, (diffs[diffs.length >> 1] || 0) * 5);
+  const line = (at, step, n) => {
+    for (let i = 4; i < n - 4; i++) {
+      const p = at + i * step, e = Math.abs(g[p] - g[p - step]);
+      if (e < floor) continue; // grana e fondi uniformi non contano
+      const soft = Math.abs(g[p + 3 * step] - g[p - 4 * step]) / 7; // la stessa differenza dopo una media di 7 punti
+      all += e; lost += Math.max(0, e - soft);
+    }
+  };
+  for (let y = 0; y < hh; y += 2) line(y * w, 1, w);
+  const across = all ? lost / all : 0;
+  all = lost = 0;
+  for (let q = 0; q < w; q += 2) line(q, w, hh);
+  return Math.min(across, all ? lost / all : 0);
+}
+const BLUR_MIN = 0.3;
+async function shootCover() {
+  const v = $('video');
+  if (scan.shooting) return null;
+  scan.shooting = true;
+  $('scan-cover').disabled = true;
+  setScanStatus('Tieni fermo…');
+  try {
+    let best = null, top = -1;
+    const [x, y, w, hh] = frameRect(v), until = Date.now() + 1200;
+    while (Date.now() < until && scan.stream) {
+      const cv = document.createElement('canvas'), k = Math.min(1, 1600 / Math.max(w, hh));
+      cv.width = Math.round(w * k); cv.height = Math.round(hh * k);
+      cv.getContext('2d').drawImage(v, x, y, w, hh, 0, 0, cv.width, cv.height);
+      const s = sharpness(cv);
+      if (s > top) { top = s; best = cv; }
+      await new Promise((r) => setTimeout(r, 90));
+    }
+    if (!best || !scan.stream) return null;
+    if (top < BLUR_MIN && !scan.force) {
+      scan.force = true; // al secondo tentativo passa comunque: certe copertine sono sfumate di loro
+      flashFrame('dup');
+      setScanStatus('È venuta mossa e non l\'ho mandata. Allontana un po\' il telefono, tieni fermo e scatta di nuovo.');
+      return null;
+    }
+    scan.force = false;
+    return best;
+  } finally { scan.shooting = false; $('scan-cover').disabled = false; }
+}
+async function coverTap() {
+  if (scan.paused && scan.mode !== 'check') return;
+  if (!scan.stream || !$('video').videoWidth) return $('scan-cover-file').click();
+  if (!scan.cover) { setCover(true); setScanStatus('Riempi il riquadro con la copertina, poi tocca «Scatta»'); layoutFrame(); return; }
+  const cv = await shootCover();
+  if (cv) coverFromScanner(cv);
+}
+/* In raffica l'ultima foto aspetta qualche secondo prima di essere letta: se non piace si rifà senza spendere. */
+function releaseShot() {
+  clearTimeout(scan.holdT);
+  $('scan-shot').hidden = true;
+  const it = batch.held;
+  batch.held = null;
+  if (it && it.state === 'hold') { it.state = 'wait'; renderBatchBar(); runBatch(); }
+}
+function holdShot(item, cv) {
+  releaseShot();
+  item.state = 'hold';
+  batch.held = item;
+  $('scan-shot-img').src = canvasThumb(cv);
+  $('scan-shot').hidden = false;
+  scan.holdT = setTimeout(releaseShot, 6000);
+  layoutFrame();
+}
+function redoShot() {
+  clearTimeout(scan.holdT);
+  $('scan-shot').hidden = true;
+  const it = batch.held;
+  batch.held = null;
+  if (!it) return;
+  it.photo = null;
+  if (it.isbn) { it.state = 'notfound'; batch.needCover = it; } else batch.items = batch.items.filter((x) => x !== it);
+  setCover(true); renderBatchBar();
+  setScanStatus('Rifacciamola: riempi il riquadro e tocca «Scatta»');
+}
+
 async function coverFromScanner(canvas) {
   if (!canCoverAI()) return setScanStatus('Per riconoscere la copertina serve la libreria online (Impostazioni).');
   if (navigator.vibrate) navigator.vibrate(40);
   flashFrame('hit');
   if (scan.mode === 'batch') {
-    if (batch.needCover) { batch.needCover.photo = canvas; batch.needCover.state = 'wait'; batch.needCover = null; }
-    else batch.items.push({ isbn: '', state: 'wait', id: '', photo: canvas, lib: viewMode === 'lib' });
-    setScanStatus('Copertina presa. Avanti il prossimo');
+    let item = batch.needCover;
+    const again = Boolean(item);
+    batch.needCover = null;
+    if (item) item.photo = canvas;
+    else { item = { isbn: '', state: 'hold', id: '', photo: canvas, lib: viewMode === 'lib' }; batch.items.push(item); }
+    holdShot(item, canvas);
+    if (again) setCover(false); // era la foto di un libro con il codice: si torna ai codici
+    setScanStatus('Copertina presa. Avanti il prossimo: la leggo intanto');
     renderBatchBar();
-    runBatch();
     return;
   }
   scan.paused = true;
@@ -3993,11 +4120,12 @@ async function toggleZoom() {
 
 async function scanTick() {
   const video = $('video');
-  if (scan.busy || scan.paused || !scan.stream || video.readyState < 2 || !video.videoWidth) return;
+  if (scan.busy || scan.paused || scan.shooting || !scan.stream || video.readyState < 2 || !video.videoWidth) return;
   scan.busy = true;
   try {
     const text = await readFrame(video, video.videoWidth, video.videoHeight);
-    if (text) { scan.lastHit = Date.now(); scan.coach = false; await onCode(text); }
+    if (scan.shooting || (scan.cover && !toIsbn13(text))) return; // con il riquadro verticale valgono solo gli ISBN
+    if (text) { if (scan.cover) setCover(false); scan.lastHit = Date.now(); scan.coach = false; await onCode(text); }
     else if (!scan.coach && Date.now() - scan.lastHit > 7000) {
       scan.coach = true;
       setScanStatus('Non lo leggo ancora: allontana il telefono finché è nitido. Se il codice manca o è rovinato, tocca «Leggi l\'ISBN scritto» o «Foto copertina».');
@@ -4039,8 +4167,10 @@ async function onCode(text) {
 
 /* Modalità «Ce l'ho già?»: risposta immediata, senza aprire la scheda e senza internet. */
 function setScanMode(mode) {
+  if (scan.mode === 'batch' && mode !== 'batch') releaseShot();
   scan.mode = mode;
   scan.paused = false;
+  setCover(false);
   hide('scan-result');
   $('scan-mode-add').classList.toggle('on', mode === 'add');
   $('scan-mode-check').classList.toggle('on', mode === 'check');
@@ -4081,6 +4211,7 @@ function batchCode(isbn, code) {
   if (batch.seen.has(key)) return; // il codice resta inquadrato per qualche istante: si conta una volta sola
   batch.seen.add(key);
   batch.needCover = null;
+  releaseShot();
   const dup = isbn ? state.books.find((b) => b.isbn === isbn) : byBarcode(code);
   if (dup) {
     if (navigator.vibrate) navigator.vibrate([40, 60, 40]);
@@ -4196,7 +4327,8 @@ async function runBatch() {
       if (scan.mode === 'batch' && !$('scanner').hidden && b) {
         const lastOne = batch.items[batch.items.length - 1] === item;
         batch.needCover = lastOne && item.state === 'notfound' && item.isbn && canCoverAI() ? item : null;
-        setScanStatus(item.twin ? '✓ ' + b.title + ': ne avete già uno, alla fine scegli' : item.state === 'ok' ? '✓ ' + (b.title || item.isbn) : batch.needCover ? 'I cataloghi non lo conoscono: gira il libro e tocca «Foto copertina»' : 'Non trovato: lo completi alla fine');
+        if (batch.needCover && !batch.held) setCover(true);
+        if (!scan.shooting) setScanStatus(item.twin ? '✓ ' + b.title + ': ne avete già uno, alla fine scegli' : item.state === 'ok' ? '✓ ' + (b.title || item.isbn) : batch.needCover ? 'I cataloghi non lo conoscono: gira il libro, riempi il riquadro e tocca «Scatta»' : 'Non trovato: lo completi alla fine');
       }
       else if (scan.mode === 'batch' && !$('scanner').hidden && item.state === 'dup') setScanStatus('Quella copertina è di un libro che avete già');
       else if (scan.mode === 'batch' && !$('scanner').hidden && item.state === 'failed' && !item.isbn) setScanStatus('Copertina non letta: riprova con più luce');
@@ -4214,9 +4346,10 @@ function renderBatchBar() {
   const on = scan.mode === 'batch';
   $('scan-batch-bar').hidden = !on;
   if (!on) return;
-  const n = batch.items.filter((x) => x.state !== 'dup').length, wait = batch.items.filter((x) => x.state === 'wait').length;
-  $('scan-batch-count').textContent = (n === 1 ? '1 libro' : n + ' libri') + (wait ? ' · ' + wait + ' in ricerca' : '');
+  const n = batch.items.filter((x) => x.state !== 'dup').length, wait = batch.items.filter((x) => x.state === 'wait' || x.state === 'hold').length;
+  $('scan-batch-count').textContent = (n === 1 ? '1 libro' : n + ' libri') + (wait && !batch.held ? ' · ' + wait + ' in ricerca' : '');
   $('scan-batch-done').disabled = !n;
+  layoutFrame();
 }
 
 function renderBatch() {
@@ -4446,6 +4579,7 @@ function runImport() {
 }
 
 function openBatch() {
+  releaseShot();
   stopCamera();
   hide('scanner');
   renderBatch();
@@ -5903,15 +6037,13 @@ async function init() {
   $('scan-print').addEventListener('click', () => { if (scan.paused) return; const c = grabFrame(); if (c) { if (navigator.vibrate) navigator.vibrate(40); readPrinted(c); } else $('scan-photo').click(); });
   $('scan-zoom').addEventListener('click', toggleZoom);
   $('scan-photo').addEventListener('change', (e) => { if (e.target.files[0]) scanFromPhoto(e.target.files[0]); e.target.value = ''; });
-  $('scan-cover').addEventListener('click', () => {
-    if (scan.paused && scan.mode !== 'check') return;
-    const c = grabFrame();
-    if (c) coverFromScanner(c); else $('scan-cover-file').click();
-  });
+  $('scan-cover').addEventListener('click', coverTap);
+  $('scan-back').addEventListener('click', () => { batch.needCover = null; setCover(false); setScanStatus(scanHint()); });
+  $('scan-redo').addEventListener('click', redoShot);
   $('scan-cover-file').addEventListener('change', async (e) => {
     const f = e.target.files[0]; e.target.value = '';
     if (!f) return;
-    try { coverFromScanner(await fileToCanvas(f)); } catch (err) { setScanStatus('Foto non leggibile, riprova.'); }
+    try { await coverFromScanner(await fileToCanvas(f)); } catch (err) { setScanStatus('Foto non leggibile, riprova.'); }
   });
   $('book-cover-ai').addEventListener('click', () => $('f-cover-file').click());
 

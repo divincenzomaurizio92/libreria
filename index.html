@@ -8,15 +8,15 @@
 <script>document.documentElement.dataset.theme = 'night';</script>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Libreria">
-<link rel="manifest" href="manifest.webmanifest?v=107">
-<link rel="icon" href="icons/icon.svg?v=107" type="image/svg+xml">
-<link rel="apple-touch-icon" href="icons/icon-180.png?v=107">
+<link rel="manifest" href="manifest.webmanifest?v=108">
+<link rel="icon" href="icons/icon.svg?v=108" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-180.png?v=108">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="mobile-web-app-capable" content="yes">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;1,9..144,400;1,9..144,500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=107">
+<link rel="stylesheet" href="style.css?v=108">
 </head>
 <body>
 <div class="save-warning" id="save-warning" role="alert" hidden>⚠ Le ultime modifiche non sono salvate sul telefono. Scarica un backup dalle Impostazioni.</div>
@@ -109,10 +109,14 @@
   <div class="scan-bottom">
     <p id="scan-status">Inquadra il codice a barre sul retro del libro</p>
     <div class="scan-batch-bar" id="scan-batch-bar" hidden>
+      <div class="scan-shot" id="scan-shot" hidden><img id="scan-shot-img" alt="Ultima copertina fotografata"><button class="btn dark" id="scan-redo">Rifai</button></div>
       <span id="scan-batch-count">0 libri</span>
       <button class="btn primary" id="scan-batch-done">Ho finito</button>
     </div>
-    <button class="btn primary scan-cover-btn" id="scan-cover"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>Foto copertina</button>
+    <div class="scan-shoot">
+      <button class="btn dark" id="scan-back" hidden>Codice a barre</button>
+      <button class="btn primary scan-cover-btn" id="scan-cover"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><span id="scan-cover-label">Foto copertina</span></button>
+    </div>
     <input type="file" id="scan-cover-file" accept="image/*" capture="environment" hidden>
     <div class="scan-actions">
       <button class="btn dark" id="scan-type">Scrivi l'ISBN</button>
@@ -673,7 +677,7 @@
 <div class="toast" id="toast" hidden role="status"></div>
 <div class="update-bar" id="update-bar" hidden role="status"><span>C'è una versione nuova dell'app</span><button class="btn primary" id="update-go">Aggiorna</button></div>
 
-<script src="vendor/zxing.min.js?v=107"></script>
+<script src="vendor/zxing.min.js?v=108"></script>
 <!-- ============ CARTOLINA DELLA CITAZIONE ============ -->
 <section class="sheet" id="qcard" hidden aria-label="Cartolina della citazione">
   <div class="sheet-head">
@@ -744,9 +748,9 @@
   </div>
 </section>
 
-<script src="app.js?v=107"></script>
-<script src="vendor/supabase.min.js?v=107"></script>
-<script src="cloud.js?v=107"></script>
-<script src="foto.js?v=107"></script>
+<script src="app.js?v=108"></script>
+<script src="vendor/supabase.min.js?v=108"></script>
+<script src="cloud.js?v=108"></script>
+<script src="foto.js?v=108"></script>
 </body>
 </html>

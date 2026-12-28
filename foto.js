@@ -163,8 +163,9 @@ async function saveFoto() {
   b.updatedAt = Date.now();
   if (!await saveStateAsync()) { $('foto-save').disabled = false; return toast('NON salvato: riprova.'); }
   hide('foto-new');
+  const lastFoto = fa.edit ? '' : b.immagini[b.immagini.length - 1].id; // appena salvata: si può mandare subito
   const n = imagesCount();
-  toast(fa.edit ? 'Salvato' : n >= FOTO_WARN ? 'Immagine salvata. Siete a ' + n + ' immagini: conviene eliminarne qualcuna.' : !cloudReady() ? 'Salvata su questo telefono: per vederla sull\'altro entra nella libreria online.' : navigator.onLine ? 'Immagine salvata' : 'Immagine salvata: parte appena torna la rete.');
+  toast(fa.edit ? 'Salvato' : n >= FOTO_WARN ? 'Immagine salvata. Siete a ' + n + ' immagini: conviene eliminarne qualcuna.' : !cloudReady() ? 'Salvata su questo telefono: per vederla sull\'altro entra nella libreria online.' : navigator.onLine ? 'Immagine salvata' : 'Immagine salvata: parte appena torna la rete.', ...(lastFoto ? ['Condividi', () => shareFoto(b.id, lastFoto)] : []));
   fa = null;
   fotoRefresh(b);
   if (!$('foto-view').hidden) renderFotoView();
@@ -197,6 +198,24 @@ function deleteFoto() {
   b.immagini = imagesOf(b).filter((x) => x !== p); b.updatedAt = Date.now();
   saveState(); fotoDrop(b.id, [p]); hide('foto-view'); fotoRefresh(b);
   toast('Immagine eliminata.', 'Annulla', () => { const L = [...imagesOf(b)]; L.splice(at, 0, p); b.immagini = L; b.updatedAt = Date.now(); saveState(); fotoRefresh(b); });
+}
+
+/* ---------- Condividere un'immagine (v112) ----------
+   Si apre il menu del telefono (WhatsApp, Instagram…) con la foto, la didascalia, il titolo e l'autore. Parte solo la foto scelta. */
+async function shareFoto(bookId, id) {
+  const b = state.books.find((x) => x.id === bookId), p = b && imagesOf(b).find((x) => x.id === id);
+  if (!p) return;
+  const u = await fotoUrl(bookId, id);
+  if (!u) return toast('La foto completa non è ancora su questo telefono: riprova con la rete.');
+  const name = String(b.title || 'libro').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').toLowerCase().slice(0, 50) || 'libro';
+  const file = new File([await (await fetch(u)).blob()], name + '.jpg', { type: 'image/jpeg' });
+  const text = [p.testo, '«' + b.title + '»' + (b.authors ? ' di ' + b.authors : '')].filter(Boolean).join('\n');
+  try {
+    if (navigator.canShare && navigator.canShare({ files: [file], text })) { await navigator.share({ files: [file], text }); return; }
+    if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file] }); return; }
+  } catch (e) { if (e && e.name === 'AbortError') return; }
+  const l = document.createElement('a'); l.href = u; l.download = file.name; l.click();
+  toast('Foto scaricata: ora puoi condividerla da dove vuoi.');
 }
 
 /* ---------- Scaricare tutte le immagini (un solo file .zip, senza librerie) ---------- */
@@ -251,6 +270,7 @@ function initFoto() {
   $('foto-prev').addEventListener('click', () => fotoStep(-1));
   $('foto-next').addEventListener('click', () => fotoStep(1));
   $('foto-del').addEventListener('click', deleteFoto);
+  $('foto-share').addEventListener('click', () => shareFoto(fv.book, fv.id));
   $('foto-edit').addEventListener('click', () => { const b = state.books.find((x) => x.id === fv.book), p = b && imagesOf(b).find((x) => x.id === fv.id); if (p) openFotoEdit(b, p); });
   $('foto-zip').addEventListener('click', downloadFoto);
   let x0 = null;

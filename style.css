@@ -1372,3 +1372,14 @@ body[data-page="quotes"] .top { display: none; }
 .push-row input[type="time"] { width: 104px; min-height: 44px; padding: 0 8px; border: 1.5px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); font: 600 16px var(--font-body); }
 #push-box .row { margin-top: 14px; }
 .push-err { color: var(--danger); }
+
+/* ---------- v105: voti personali ---------- */
+.voters { margin: 0 0 6px; }
+.vote-num { display: inline-block; margin-left: 4px; padding: 2px 8px; border-radius: 99px; color: #1F1712; font: 700 14px/1.3 var(--font-body); font-variant-numeric: tabular-nums; }
+.hero-votes { display: flex; flex-wrap: wrap; gap: 6px 12px; margin-top: 4px; }
+.vote-pill { font: 600 15px/1.6 var(--font-body); white-space: nowrap; }
+.peek-text .hero-votes { justify-content: flex-start; }
+.vote-ask { margin-top: 16px; padding: 12px 14px 6px; border-radius: 14px; background: var(--accent-soft); }
+.vote-ask p { margin: 0 0 8px; font-weight: 600; }
+.vote-mine { margin-top: 14px; }
+#rq-voters .chips, #review-voters .chips { justify-content: center; }

@@ -20,7 +20,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 
 /* Numero di versione: va aumentato a ogni modifica, qui e nei ?v= di index.html,
    così il telefono scarica i file nuovi invece di usare quelli in memoria. */
-const APP_VERSION = 104; // va tenuto uguale al numero in version.json
+const APP_VERSION = 105; // va tenuto uguale al numero in version.json
 
 const STORAGE_KEY = 'libreria.v1';
 const DEFAULT_GENRES = [
@@ -116,6 +116,7 @@ async function loadStateAsync() {
     if (since && Date.now() - since > 30 * 864e5) { try { localStorage.removeItem(STORAGE_KEY); localStorage.removeItem('libreria.idbSince'); } catch (e) { /* niente */ } }
   }
   loadState(raw);
+  freezeAllVotes();
   stateReadyResolve();
 }
 
@@ -254,6 +255,79 @@ function setStatus(b, status, opts = {}) {
   }
 }
 const readsOf = (b) => (Array.isArray(b.reads) ? b.reads : []);
+/* ---------- Voti personali (v105) ----------
+   Ognuno dà il suo voto: b.voti = { nome: { v: stelle 0–5, at: quando } }. Il voto di chi usa il telefono è quello che si vede
+   su copertine, elenchi, «Da valutare» e anno; nella scheda si vedono tutti. La data serve quando si vota da due telefoni:
+   per ogni persona vince il voto più recente e nessuno copre quello dell'altro.
+   I voti di prima (b.rating, uno per libro) passano a chi l'ha letto, o all'unica persona del libro; se non si capisce
+   restano senza nome e la scheda chiede di chi sono. b.rating resta solo come copia per le versioni vecchie. */
+function legacyVoter(b) {
+  const who = [...new Set(readsOf(b).filter((r) => r.end && r.who).map((r) => r.who))];
+  if (who.length) return who.length === 1 ? who[0] : '';
+  const o = ownersOf(b);
+  return o.length === 1 ? o[0] : '';
+}
+const hasVoti = (b) => Boolean(b.voti && typeof b.voti === 'object' && !Array.isArray(b.voti));
+function freezeVotes(b) {
+  if (!hasVoti(b) && Number(b.rating) > 0) b.voti = { [legacyVoter(b)]: { v: Number(b.rating), at: 1 } };
+}
+const freezeAllVotes = () => state.books.forEach(freezeVotes);
+function votesOf(b) {
+  const o = {};
+  if (hasVoti(b)) { for (const [w, x] of Object.entries(b.voti)) if (x && Number(x.v) > 0) o[w] = Number(x.v); }
+  else if (Number(b.rating) > 0) o[legacyVoter(b)] = Number(b.rating);
+  return o;
+}
+const voteOf = (b, who) => votesOf(b)[who] || 0;
+// Il voto di una persona; senza persona, la media dei voti che ci sono.
+function rateFor(b, who) {
+  if (who) return voteOf(b, who);
+  const v = Object.values(votesOf(b));
+  return v.length ? Math.round((v.reduce((t, x) => t + x, 0) / v.length) * 20) / 20 : 0;
+}
+const myRate = (b) => rateFor(b, meNow());
+// Quando si parla a nome di chi usa il telefono (condivisione, post): il suo voto, o l'unico che c'è se il telefono non è di nessuno.
+const ownVote = (b) => { const v = Object.values(votesOf(b)); return meNow() ? voteOf(b, meNow()) : v.length === 1 ? v[0] : 0; };
+function setVote(b, who, v) {
+  freezeVotes(b);
+  b.voti = { ...(hasVoti(b) ? b.voti : {}), [who]: { v: Number(v) || 0, at: Date.now() } };
+  b.rating = Number(v) || Object.values(votesOf(b))[0] || 0;
+}
+function mergeVotes(x, y) {
+  const o = {};
+  for (const s of [x, y]) if (s && typeof s === 'object') for (const [w, r] of Object.entries(s)) if (r && (!o[w] || (r.at || 0) > (o[w].at || 0))) o[w] = { v: Number(r.v) || 0, at: r.at || 0 };
+  return Object.fromEntries(Object.keys(o).sort().map((w) => [w, o[w]])); // sempre nello stesso ordine: il confronto tra telefoni è affidabile
+}
+const votiOf = (b) => (hasVoti(b) ? b.voti : Number(b.rating) > 0 ? { [legacyVoter(b)]: { v: Number(b.rating), at: 1 } } : {});
+/* Chi può votare: chi usa il telefono e chi ha già letto, votato o salvato una frase. Un bimbo che ha solo dei libri suoi non compare. */
+let ratersMemo = { at: 0, list: [] };
+function raters() {
+  if (Date.now() - ratersMemo.at < 500 && ratersMemo.me === meNow()) return ratersMemo.list;
+  const s = new Set([meNow()]);
+  for (const b of state.books) {
+    for (const r of readsOf(b)) s.add(r.who);
+    for (const q of Array.isArray(b.quotes) ? b.quotes : []) s.add(q.who);
+    if (hasVoti(b)) for (const w of Object.keys(b.voti)) s.add(w);
+  }
+  const L = state.owners.filter((o) => s.has(o));
+  ratersMemo = { at: Date.now(), me: meNow(), list: L.length ? L : [...state.owners] };
+  return ratersMemo.list;
+}
+const defaultVoter = (b) => meNow() || (raters().includes(readerFor(b)) ? readerFor(b) : '') || raters()[0] || '';
+// I nomi da toccare per scegliere di chi è il voto che si sta dando, con accanto i voti già dati.
+function voterChips(votes, voter) {
+  const L = [...new Set([...raters(), ...Object.keys(votes).filter(Boolean)])];
+  if (L.length < 2) return '';
+  return `<div class="chips voters" role="group" aria-label="Di chi è il voto">${L.map((o) => `<button type="button" class="chip${o === voter ? ' on' : ''}" data-voter="${esc(o)}" aria-pressed="${o === voter}">${esc(o)}${votes[o] ? ` <b class="vote-num" style="background:${ratingColor(votes[o])}">${fmtRating(votes[o])}</b>` : ''}</button>`).join('')}</div>`;
+}
+// Nella scheda: le stelle se c'è solo il mio voto, altrimenti una riga con tutti.
+function votesHtml(b) {
+  const v = votesOf(b), me = meNow(), names = Object.keys(v);
+  if (!names.length) return '';
+  if (names.length === 1 && (names[0] === me || !names[0])) return `<span class="hero-stars">${starsShow(v[names[0]])}</span>`;
+  names.sort((x, y) => (state.owners.indexOf(x) + 1 || 99) - (state.owners.indexOf(y) + 1 || 99));
+  return `<span class="hero-votes">${names.map((n) => `<span class="vote-pill">${esc(n || 'Senza nome')} <b class="vote-num" style="background:${ratingColor(v[n])}" aria-label="${fmtRating(v[n])} ${ofScale()}">${fmtRating(v[n])}</b></span>`).join('')}</span>`;
+}
 /* (v93) «Ho finito» dalla Home: chiude la lettura di questa persona. Se qualcun altro lo sta ancora leggendo,
    il libro resta «In corso». */
 function finishReading(b, who) {
@@ -724,7 +798,7 @@ function isIncomplete(b) {
 
 function bookRowHtml(b, attr) {
   const series = b.series ? b.series + (b.seriesNum ? ' n. ' + b.seriesNum : '') : '';
-  const meta = [b.publisher, b.year, b.pages ? b.pages + ' pag.' : '', series, b.rating ? starsStr(b.rating) : '', b.list && Number(b.price) > 0 ? euro(b.price) : ''].filter(Boolean).join(' · ');
+  const meta = [b.publisher, b.year, b.pages ? b.pages + ' pag.' : '', series, myRate(b) ? starsStr(myRate(b)) : '', b.list && Number(b.price) > 0 ? euro(b.price) : ''].filter(Boolean).join(' · ');
   const tags = (b.status === 'reading' ? '<span class="tag reading">In corso</span>' : b.status === 'toread' ? '<span class="tag">Da leggere</span>' : '')
     + (b.loanTo ? `<span class="tag loan">Prestato a ${esc(b.loanTo)}</span>` : '')
     + (libDue(b) ? `<span class="tag due ${libDue(b).cls}">${esc(libDue(b).label)}</span>` : isLib(b) ? `<span class="tag">${b.restituitoIl ? 'Restituito il ' + esc(shortDate(b.restituitoIl)) : 'Biblioteca'}</span>` : '')
@@ -766,7 +840,7 @@ function gridCellHtml(b) {
     ? `<img src="${esc(b.cover)}" alt="" loading="lazy" referrerpolicy="no-referrer" data-initial="${initial}">`
     : `<span class="ph-title">${esc(b.title || 'Senza titolo')}</span><span class="ph-rule"></span><span class="ph-author">${esc(firstAuthor(b.authors))}</span>`;
   return `<button class="cell${b.id === lastAddedId ? ' new' : ''}${selecting && selected.has(b.id) ? ' sel' : ''}" data-id="${esc(b.id)}">
-    <span class="cell-cover" style="background:${color};color:${inkOn(color)};--g:${genreColor((b.genres || [])[0])}">${inner}${b.status === 'reading' ? '<span class="badge now-badge">In corso</span>' : ''}${b.loanTo ? '<span class="badge loan-badge">In prestito</span>' : ''}${libDue(b) ? `<span class="badge due-badge ${libDue(b).cls}">${libDue(b).n < 0 ? 'Scaduto' : esc(libDue(b).label)}</span>` : ''}${b.list && claims[b.id] ? `<span class="badge claim-badge">🎁 ${esc(claimName(b.id) || 'Preso')}</span>` : ''}${Number(b.rating) > 0 ? ratingBadge(b.rating) : ''}${mediaBadges(b) ? `<span class="media-badges">${mediaBadges(b)}</span>` : ''}</span>
+    <span class="cell-cover" style="background:${color};color:${inkOn(color)};--g:${genreColor((b.genres || [])[0])}">${inner}${b.status === 'reading' ? '<span class="badge now-badge">In corso</span>' : ''}${b.loanTo ? '<span class="badge loan-badge">In prestito</span>' : ''}${libDue(b) ? `<span class="badge due-badge ${libDue(b).cls}">${libDue(b).n < 0 ? 'Scaduto' : esc(libDue(b).label)}</span>` : ''}${b.list && claims[b.id] ? `<span class="badge claim-badge">🎁 ${esc(claimName(b.id) || 'Preso')}</span>` : ''}${myRate(b) > 0 ? ratingBadge(myRate(b)) : ''}${mediaBadges(b) ? `<span class="media-badges">${mediaBadges(b)}</span>` : ''}</span>
     <span class="cell-title">${esc(b.title || 'Senza titolo')}</span>
     ${b.list && Number(b.price) > 0 ? `<span class="cell-price">${euro(b.price)}</span>` : ''}
   </button>`;
@@ -903,7 +977,14 @@ const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g,
 const authorsOf = (b) => String(b.authors || '').split(/\s*,\s*/).filter(Boolean);
 const seriesNumOf = (b) => Number(b.seriesNum) || Number((String(b.subtitle || '').match(/\b(?:vol(?:ume)?|n|numero|tomo|libro)\.?\s*(\d+)/i) || [])[1]) || 0;
 /* (v94) Filtri per i post di Elena. */
-const toRate = (b) => canRead(b) && b.status === 'read' && !Number(b.rating);
+// (v105) A ciascuno solo i libri che ha letto e non ha ancora votato; se non si sa chi l'ha letto, finché nessuno lo vota.
+function toRate(b) {
+  if (!canRead(b) || !(b.status === 'read' || readsOf(b).some((r) => r.end))) return false;
+  const me = meNow();
+  if (!me) return b.status === 'read' && !Object.keys(votesOf(b)).length;
+  if (voteOf(b, me) || voteOf(b, '')) return false; // già votato, o voto da assegnare dalla scheda
+  return isReadBy(b, me) || (b.status === 'read' && !readsOf(b).some((r) => r.end && r.who) && !ownersOf(b).some((o) => raters().includes(o)) && !Object.keys(votesOf(b)).length);
+}
 const POSTF = {
   rate: ['Da valutare', toRate],
   ready: ['Pronti per il post', (b) => Boolean(b.prontoPost) && !b.pubblicato],
@@ -915,7 +996,7 @@ const inPool = (b) => (postFilterOn() ? canRead(b) : isOwned(b));
 const TODO = {
   owner: ['Senza persona', (b) => !ownersOf(b).length],
   genre: ['Senza genere', (b) => !(b.genres || []).length],
-  rating: ['Letti senza voto', (b) => b.status === 'read' && !Number(b.rating)],
+  rating: ['Letti senza voto', (b) => toRate(b)],
   place: ['Senza mobile', (b) => hasPaper(b) && !b.shelf],
   series: ['Serie da completare', (b) => seriesSuggestions().has(b.id)],
   dup: ['Possibili doppioni', (b) => duplicateIds().has(b.id)],
@@ -1131,11 +1212,12 @@ async function maybeRefreshDiscover(force) {
   discoverBusy = true;
   if (['wish', 'home', 'discover'].includes(viewMode)) renderList();
   const owned = state.books;
-  const loved = owned.filter((b) => Number(b.rating) >= 4).sort((a, b) => b.rating - a.rating || (b.updatedAt || 0) - (a.updatedAt || 0)).slice(0, 30);
+  const topVote = (b) => Math.max(0, ...Object.values(votesOf(b))); // consigli per tutta la famiglia: conta il voto più alto
+  const loved = owned.filter((b) => topVote(b) >= 4).sort((a, b) => topVote(b) - topVote(a) || (b.updatedAt || 0) - (a.updatedAt || 0)).slice(0, 30);
   const count = (arr) => { const c = {}; arr.forEach((x) => { if (x) c[x] = (c[x] || 0) + 1; }); return Object.entries(c).sort((a, b) => b[1] - a[1]).map((x) => x[0]); };
   const r = await askClaude({
     azione: 'scopri',
-    preferiti: loved.map((b) => ({ titolo: b.title, autore: firstAuthor(b.authors), voto: b.rating })),
+    preferiti: loved.map((b) => ({ titolo: b.title, autore: firstAuthor(b.authors), voto: topVote(b) })),
     generi: count(owned.flatMap((b) => b.genres || [])).slice(0, 10),
     temi: count(owned.map((b) => b.theme)).slice(0, 10),
     avete: owned.map((b) => b.title).filter(Boolean),
@@ -1574,14 +1656,14 @@ function renderYear() {
   const goal = goalOf(yearWho, yearSel);
   const n = read.length;
   const pages = read.reduce((t, b) => t + (Number(b.pages) || 0), 0);
-  const rated = read.filter((b) => b.rating);
-  const avg = rated.length ? rated.reduce((t, b) => t + Number(b.rating), 0) / rated.length : 0;
+  const rated = read.filter((b) => rateFor(b, W));
+  const avg = rated.length ? rated.reduce((t, b) => t + rateFor(b, W), 0) / rated.length : 0;
   const top = (list) => { const c = {}; list.forEach((x) => { if (x) c[x] = (c[x] || 0) + 1; }); return Object.entries(c).sort((a, b) => b[1] - a[1])[0] || null; };
   const genre = top(read.flatMap((b) => b.genres || []));
   const author = top(read.map((b) => (authorsOf(b)[0] || '')));
   const longest = read.filter((b) => Number(b.pages)).sort((a, b) => b.pages - a.pages)[0];
   const heard = read.filter((b) => mediaOf(b).includes('audio') && !hasPaper(b)).length;
-  const best = rated.filter((b) => b.rating >= 4).sort((a, b) => b.rating - a.rating).slice(0, 3);
+  const best = rated.filter((b) => rateFor(b, W) >= 4).sort((a, b) => rateFor(b, W) - rateFor(a, W)).slice(0, 3);
   const months = Array.from({ length: 12 }, (_, i) => read.filter((b) => readMonth(b, W) === i + 1).length);
   const maxM = Math.max(1, ...months);
 
@@ -1621,7 +1703,7 @@ function renderYear() {
     ${history.length ? `<h3>Storico del ${yearSel}</h3><div class="hist">${history.map(({ b, e }) => `<button class="hist-row" data-id="${esc(b.id)}"><strong>«${esc(b.title)}»</strong>
       <span>${W ? '' : esc(e.who || '') + (e.who ? ' · ' : '')}${e.start ? 'dal ' + fmtDay(e.start) + ' al ' + fmtDay(e.end) + ' · ' + daysBetween(e.start, e.end) + (daysBetween(e.start, e.end) === 1 ? ' giorno' : ' giorni') : 'finito il ' + fmtDay(e.end)}</span></button>`).join('')}</div>` : ''}
     ${months.some(Boolean) ? `<h3>Mese per mese</h3><div class="months">${months.map((m, i) => `<div class="month"><i style="height:${Math.round((m / maxM) * 100)}%"></i><b>${m || ''}</b><span>${'GFMAMGLASOND'[i]}</span></div>`).join('')}</div>` : ''}
-    ${best.length ? `<h3>I più amati</h3><div class="year-covers">${best.map((b) => `<button class="year-cover" data-id="${esc(b.id)}">${coverHtml(b, true)}<span>${starsStr(b.rating)}</span></button>`).join('')}</div>` : ''}
+    ${best.length ? `<h3>I più amati</h3><div class="year-covers">${best.map((b) => `<button class="year-cover" data-id="${esc(b.id)}">${coverHtml(b, true)}<span>${starsStr(rateFor(b, W))}</span></button>`).join('')}</div>` : ''}
     ${n ? `<h3>Tutti i letti del ${yearSel}</h3><div class="year-covers">${read.map((b) => `<button class="year-cover" data-id="${esc(b.id)}">${coverHtml(b, true)}</button>`).join('')}</div>`
       : `<div class="empty"><strong>Ancora nessun libro letto nel ${yearSel}</strong>Quando segnate un libro come «Letto», qui compare con la sua copertina.</div>`}
     ${undated ? `<p class="hint">${undated === 1 ? '1 libro letto non ha' : undated + ' libri letti non hanno'} l'anno in «Letto nel», quindi non ${undated === 1 ? 'compare' : 'compaiono'} qui. <button class="link-btn" data-undated>Mostrali</button></p>` : ''}
@@ -1985,7 +2067,7 @@ function openPeek(id, anchor) {
       <div class="peek-text">
         <strong>${esc(b.title || 'Senza titolo')}</strong>
         ${b.authors ? `<span>${esc(b.authors)}</span>` : ''}
-        ${b.rating ? starsShow(b.rating) : ''}
+        ${votesHtml(b)}
       </div>
     </div>
     ${facts.length ? `<dl class="peek-facts">${facts.map(([k, v]) => `<div><b>${k}:</b> ${esc(v)}</div>`).join('')}</dl>` : ''}
@@ -2220,12 +2302,14 @@ function renderView(b) {
           <h2>${esc(b.title || 'Senza titolo')}</h2>
           ${b.subtitle ? `<span class="hero-sub">${esc(b.subtitle)}</span>` : ''}
           ${b.authors ? `<span class="hero-author">${authorsOf(b).map((a) => (own ? `<button class="author-link" data-goto="author:${esc(a)}">${esc(a)}</button>` : esc(a))).join(', ')}</span>` : ''}
-          ${b.rating ? `<span class="hero-stars">${starsShow(b.rating)}</span>` : ''}
+          ${votesHtml(b)}
         </div>
       </div>
       ${tags.length ? `<div class="hero-tags">${tags.map(([label, go]) => go ? `<button class="tag" data-goto="${esc(go)}">${esc(label)}</button>` : `<span class="tag still">${esc(label)}</span>`).join('')}</div>` : ''}
     </div>
     ${!canRead(b) ? '' : `<div class="seg view-status" role="group" aria-label="Lettura">${Object.keys(STATUS).map((k) => `<button data-status="${k}" class="${b.status === k ? 'on' : ''}" aria-pressed="${b.status === k}">${STATUS[k]}</button>`).join('')}</div>`}
+    ${voteOf(b, '') && raters().length ? `<div class="vote-ask"><p>Di chi è il voto ${fmtRating(voteOf(b, ''))}?</p><div class="chips">${raters().map((o) => `<button type="button" class="chip" data-vote-is="${esc(o)}">${esc(o)}</button>`).join('')}</div></div>` : ''}
+    ${canRead(b) && meNow() && !voteOf(b, meNow()) && !voteOf(b, '') && (b.status === 'read' || Object.keys(votesOf(b)).length) ? '<button class="btn ghost wide vote-mine" data-act="vote">Dai il tuo voto</button>' : ''}
     ${canRead(b) && b.status === 'reading' ? `<button class="btn primary wide diary-open" data-act="diary">${PEN_ICON}Mentre leggi: frasi e pensieri</button>` : ''}
     ${isLib(b) ? `<p class="banner lib-banner ${libDue(b) ? libDue(b).cls : ''}" style="margin-top:16px">Dalla biblioteca${b.presoIl ? ', preso il ' + esc(itDate(b.presoIl)) : ''}. ${b.restituitoIl ? 'Restituito il ' + esc(itDate(b.restituitoIl)) + '.' : libDue(b) ? esc(libDue(b).label) + (libDue(b).n >= 2 ? '' : '') + '.' : ''}</p>` : ''}
     ${b.loanTo ? `<p class="banner" style="margin-top:16px">In prestito a ${esc(b.loanTo)}${b.loanDate ? ' dal ' + esc(itDate(b.loanDate)) : ''}.</p>` : ''}
@@ -2258,7 +2342,7 @@ function renderView(b) {
    Solo lettura dei dati già presenti; niente trama (è dell'editore); la copertina solo se è un indirizzo https;
    niente proprietari, prestiti, prezzi, ISBN o codici a barre. */
 function postJson(b) {
-  const r = Number(b.rating) || 0;
+  const r = ownVote(b);
   const done = readsOf(b).filter((x) => x.end).sort((x, y) => String(y.end).localeCompare(String(x.end)))[0];
   const data = {
     formato: 'libreria-post',
@@ -2714,7 +2798,7 @@ function bookShareMeta(b) {
   return [b.publisher, b.year, b.pages ? b.pages + ' pagine' : ''].filter(Boolean).join(' · ');
 }
 function bookShareText(b) {
-  const r = Number(b.rating) || 0;
+  const r = ownVote(b);
   const plot = String(b.plot || '').replace(/\s+/g, ' ').trim();
   return [
     '📖 «' + (b.title || 'Senza titolo') + '»' + (b.subtitle ? ' – ' + b.subtitle : ''),
@@ -2734,7 +2818,7 @@ function bookCardDraw(ctx, W, H, b, img) {
   ctx.fillStyle = '#1F1712'; ctx.fillRect(0, 0, W, H);
   ctx.globalAlpha = 0.55; ctx.fillStyle = g; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1;
   ctx.textBaseline = 'top'; ctx.textAlign = 'center';
-  const r = Number(b.rating) || 0, meta = bookShareMeta(b);
+  const r = ownVote(b), meta = bookShareMeta(b);
   const t = qcFit(ctx, b.title || 'Senza titolo', (z) => `600 ${z}px Fraunces`, 30, 1.12, W - 90, 72, 18);
   const ch = 360, ratio = img && img.naturalWidth ? img.naturalWidth / img.naturalHeight : 0.66;
   const cw = Math.min(300, ch * ratio);
@@ -2959,7 +3043,10 @@ function openBook(book, opts = {}) {
   current.pastRead = false;
   current.owners = new Set(ownersOf(book));
   current.readAt0 = book.readAt || '';
-  current.rating = Number(book.rating) || 0;
+  current.votes = votesOf(book);
+  current.votes0 = { ...current.votes };
+  current.voter = defaultVoter(book);
+  current.rating = current.votes[current.voter] || 0;
   $('f-owner-new').value = '';
   $('f-loan-back').hidden = isNew || !book.loanTo;
   // Suggerimenti: posizioni e serie già usate.
@@ -3014,10 +3101,11 @@ function openBook(book, opts = {}) {
   current.sig0 = formSig();
 }
 /* (v93) Firma di quello che c'è nella scheda: se cambia, chiudendo si chiede se salvare. */
+const formVotes = () => { const v = { ...current.votes, [current.voter]: current.rating || 0 }; return Object.keys(v).sort().filter((w) => v[w]).map((w) => [w, v[w]]); };
 function formSig() {
   if (!current) return '';
   return JSON.stringify([FIELDS.map((k) => ($('f-' + k) ? $('f-' + k).value : '')), [...current.selected].sort(), [...(current.owners || [])].sort(),
-    current.place || '', current.status || '', current.rating || 0, [...(current.media || [])].sort(), current.list || '', current.book.cover || '', $('f-prontoPost').checked, $('f-pubblicato').checked, Boolean(current.pastRead), Boolean(current.lib), $('f-presoIl').value, $('f-scadenza').value, $('f-restituitoIl').value]);
+    current.place || '', current.status || '', formVotes(), [...(current.media || [])].sort(), current.list || '', current.book.cover || '', $('f-prontoPost').checked, $('f-pubblicato').checked, Boolean(current.pastRead), Boolean(current.lib), $('f-presoIl').value, $('f-scadenza').value, $('f-restituitoIl').value]);
 }
 function closeBookForm() {
   if (!$('book').hidden && current && current.sig0 && formSig() !== current.sig0) {
@@ -3078,10 +3166,12 @@ function renderRateQueue() {
     return;
   }
   $('rq-nav').hidden = false;
-  rq.v = Number(b.rating) || 0;
+  if (rq.shown !== b.id) { rq.shown = b.id; rq.who = defaultVoter(b); }
+  rq.v = voteOf(b, rq.who);
   $('rq-count').textContent = (rq.i + 1) + ' di ' + rq.ids.length;
   $('rq-body').innerHTML = `<div class="rq-book"><span class="rq-cover">${coverHtml(b, true)}</span>
     <b class="rq-title">${esc(b.title || 'Senza titolo')}</b><span class="hint">${esc([firstAuthor(b.authors), b.readAt ? 'letto nel ' + b.readAt : ''].filter(Boolean).join(' · '))}</span></div>
+    <div id="rq-voters">${voterChips(votesOf(b), rq.who)}</div>
     <div class="stars" id="rq-stars" role="group" aria-label="Voto"></div>`;
   paintRate($('rq-stars'), rq.v);
   $('rq-back').disabled = rq.i === 0;
@@ -3089,8 +3179,8 @@ function renderRateQueue() {
 function rateQueueSave(v) {
   const b = state.books.find((x) => x.id === rq.ids[rq.i]);
   if (!b) return;
-  if (v && !Number(b.rating)) rq.done++;
-  b.rating = v; b.updatedAt = Date.now();
+  if (v && !voteOf(b, rq.who)) rq.done++;
+  setVote(b, rq.who, v); b.updatedAt = Date.now();
   saveState();
 }
 
@@ -3185,6 +3275,7 @@ function bindStars(el, get, set) {
 }
 
 function renderFormRating() {
+  $('f-voters').innerHTML = voterChips({ ...current.votes, [current.voter]: current.rating }, current.voter);
   paintRate($('f-rating'), current.rating);
 }
 
@@ -3287,7 +3378,8 @@ function readForm() {
   if (!b.shelf) b.shelfRow = '';
   b.owners = state.owners.filter((o) => current.owners.has(o));
   delete b.owner;
-  b.rating = current.rating || 0;
+  current.votes[current.voter] = current.rating || 0;
+  for (const w of new Set([...Object.keys(current.votes), ...Object.keys(current.votes0)])) if ((current.votes[w] || 0) !== (current.votes0[w] || 0)) setVote(b, w, current.votes[w] || 0);
   if (b.loanTo && !b.loanDate) b.loanDate = today();
   if (!b.loanTo) b.loanDate = '';
   // (v98) Un libro della biblioteca non ha versione, proprietario, mobile, acquisto né prestito.
@@ -3297,13 +3389,16 @@ function readForm() {
 
 /* Appena un libro diventa «Letto» si chiede com'era: stelle da 1 a 5 e due righe di commento.
    Si può sempre rimandare: voto e commento restano modificabili dalla scheda. */
-let reviewId = '', reviewStars = 0;
+let reviewId = '', reviewStars = 0, reviewVoter = '', reviewVotes = {};
 function renderReviewStars() {
+  $('review-voters').innerHTML = voterChips({ ...reviewVotes, [reviewVoter]: reviewStars }, reviewVoter);
   paintRate($('review-stars'), reviewStars);
 }
 function openReview(b) {
   reviewId = b.id;
-  reviewStars = Number(b.rating) || 0;
+  reviewVotes = votesOf(b);
+  reviewVoter = defaultVoter(b);
+  reviewStars = reviewVotes[reviewVoter] || 0;
   $('review-title').textContent = 'Com\'era «' + (b.title || 'questo libro') + '»?';
   $('review-text').value = b.notes || '';
   $('review-when').value = b.readAt || '';
@@ -3314,7 +3409,8 @@ function openReview(b) {
 function saveReview() {
   const b = state.books.find((x) => x.id === reviewId);
   if (b) {
-    b.rating = reviewStars;
+    reviewVotes[reviewVoter] = reviewStars;
+    for (const [w, v] of Object.entries(reviewVotes)) if ((v || 0) !== voteOf(b, w)) setVote(b, w, v);
     b.notes = $('review-text').value.trim();
     if (b.status === 'read') b.readAt = $('review-when').value.trim(); // serve all'anno in libri e all'obiettivo
     b.updatedAt = Date.now();
@@ -3355,7 +3451,7 @@ function saveBook(noReview) {
   if (!$('batch').hidden) renderBatch();
   toast(b.list ? 'Salvato in «' + b.list + '»' : current.isNew ? (b.biblioteca ? 'Aggiunto in Biblioteca, da restituire entro il ' + shortDate(b.scadenza) : 'Aggiunto in libreria') : 'Salvato', null, null, b.cover);
   // Segnato «Letto» dal modulo senza dare un voto: si chiede subito la recensione.
-  if (!noReview && b.status === 'read' && !wasRead && !b.rating) openReview(b);
+  if (!noReview && b.status === 'read' && !wasRead && !voteOf(b, defaultVoter(b))) openReview(b);
   return true;
 }
 
@@ -4105,6 +4201,7 @@ function runImport() {
       list: wish ? (state.wishlists.includes(r.list) ? r.list : list) : '', status: wish ? '' : r.status, readAt: wish ? '' : r.readAt, rating: wish ? 0 : r.rating, notes: r.notes,
       media: importOpts.media === 'paper' ? ['paper'] : [importOpts.media], series: r.series, seriesNum: r.seriesNum,
     };
+    if (b.rating) b.voti = { [b.owners.length === 1 ? b.owners[0] : meNow()]: { v: b.rating, at: Date.now() } };
     if (r.barcode) b.barcode = r.barcode;
     // Data di fine lettura (Goodreads «Date Read», ecc.) nello storico della persona scelta.
     const dm = !wish && r.status === 'read' && String(r.readAt).match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
@@ -4386,9 +4483,9 @@ function downloadBackup() {
 }
 
 function exportCsv() {
-  const cols = [['title', 'Titolo'], ['subtitle', 'Sottotitolo'], ['authors', 'Autore'], ['publisher', 'Casa editrice'], ['year', 'Anno'], ['pages', 'Pagine'], ['genres', 'Genere'], ['isbn', 'ISBN'], ['list', 'Lista'], ['status', 'Lettura'], ['readAt', 'Letto nel'], ['owners', 'Di chi è'], ['rating', 'Voto'], ['notes', 'Commento'], ['shelf', 'Mobile'], ['shelfRow', 'Ripiano'], ['series', 'Serie'], ['seriesNum', 'Numero'], ['format', 'Formato'], ['media', 'Versione'], ['theme', 'Tema'], ['boughtAt', 'Comprato il'], ['price', 'Prezzo'], ['loanTo', 'Prestato a'], ['loanDate', 'Prestato dal']];
+  const cols = [['title', 'Titolo'], ['subtitle', 'Sottotitolo'], ['authors', 'Autore'], ['publisher', 'Casa editrice'], ['year', 'Anno'], ['pages', 'Pagine'], ['genres', 'Genere'], ['isbn', 'ISBN'], ['list', 'Lista'], ['status', 'Lettura'], ['readAt', 'Letto nel'], ['owners', 'Di chi è'], ['rating', 'Voto'], ['voti', 'Voti di ognuno'], ['notes', 'Commento'], ['shelf', 'Mobile'], ['shelfRow', 'Ripiano'], ['series', 'Serie'], ['seriesNum', 'Numero'], ['format', 'Formato'], ['media', 'Versione'], ['theme', 'Tema'], ['boughtAt', 'Comprato il'], ['price', 'Prezzo'], ['loanTo', 'Prestato a'], ['loanDate', 'Prestato dal']];
   const cell = (v) => '"' + String(Array.isArray(v) ? v.join(', ') : v ?? '').replace(/"/g, '""') + '"';
-  const rows = [cols.map((c) => cell(c[1])).join(';')].concat(state.books.map((b) => cols.map((c) => cell(c[0] === 'list' ? (b.biblioteca ? 'Biblioteca' : b.list || 'Libreria') : c[0] === 'media' ? mediaOf(b).map((m) => MEDIA[m]) : c[0] === 'owners' ? ownersOf(b) : c[0] === 'status' ? (STATUS[b.status] || '') : b[c[0]])).join(';')));
+  const rows = [cols.map((c) => cell(c[1])).join(';')].concat(state.books.map((b) => cols.map((c) => cell(c[0] === 'list' ? (b.biblioteca ? 'Biblioteca' : b.list || 'Libreria') : c[0] === 'media' ? mediaOf(b).map((m) => MEDIA[m]) : c[0] === 'owners' ? ownersOf(b) : c[0] === 'rating' ? myRate(b) || '' : c[0] === 'voti' ? Object.entries(votesOf(b)).map(([w, v]) => (w ? w + ' ' : '') + fmtRating(v)).join(' · ') : c[0] === 'status' ? (STATUS[b.status] || '') : b[c[0]])).join(';')));
   download('libreria-' + today() + '.csv', '﻿' + rows.join('\r\n'), 'text/csv;charset=utf-8');
 }
 
@@ -4397,7 +4494,7 @@ function exportCsv() {
    - stesso libro (stesso identificativo) → si completano solo i campi vuoti (note, citazioni, letture, posto…);
    - stesso ISBN ma libro diverso → possibile seconda copia: si chiede prima di aggiungerla;
    - obiettivi di lettura: per ognuno vince il più recente. */
-const isEmptyVal = (v) => v === undefined || v === null || v === '' || v === 0 || (Array.isArray(v) && !v.length);
+const isEmptyVal = (v) => (v && typeof v === 'object' && !Array.isArray(v) && !Object.keys(v).length) || v === undefined || v === null || v === '' || v === 0 || (Array.isArray(v) && !v.length);
 async function restoreBackup(file) {
   let data;
   try { data = JSON.parse(await file.text()); if (!Array.isArray(data.books)) throw new Error('formato'); }
@@ -4428,6 +4525,7 @@ async function restoreBackup(file) {
     ? '«' + (twins[0].title || twins[0].isbn) + '» ha lo stesso ISBN di un libro che avete già. Lo aggiungo come seconda copia?'
     : twins.length + ' libri hanno lo stesso ISBN di libri che avete già (per esempio «' + (twins[0].title || twins[0].isbn) + '»). Li aggiungo come seconde copie?');
   for (const b of [...add, ...(addTwins ? twins : [])]) state.books.push({ ...b, id: b.id && !byId.has(b.id) ? b.id : newId(), updatedAt: Date.now() });
+  freezeAllVotes();
   for (const [local, b, keys] of fill) { for (const k of keys) local[k] = b[k]; local.updatedAt = Date.now(); }
   if (goalNew.length) state.goals = { ...(state.goals || {}), ...Object.fromEntries(goalNew) };
   for (const g of data.genres || []) if (typeof g === 'string' && !state.genres.includes(g)) state.genres.push(g);
@@ -4575,6 +4673,7 @@ function renameOwner(i, name) {
   for (const b of state.books) {
     if (ownersOf(b).includes(old)) { b.owners = [...new Set(ownersOf(b).map((o) => (o === old ? target : o)))]; delete b.owner; b.updatedAt = Date.now(); }
     // (v93) Anche letture e citazioni passano al nome nuovo.
+    if (hasVoti(b) && b.voti[old]) { const { [old]: was, ...rest } = b.voti; b.voti = mergeVotes(rest, { [target]: was }); b.updatedAt = Date.now(); }
     for (const r of readsOf(b)) if (r.who === old) { r.who = target; b.updatedAt = Date.now(); }
     for (const q of (Array.isArray(b.quotes) ? b.quotes : [])) if (q.who === old) { q.who = target; b.updatedAt = Date.now(); }
   }
@@ -5136,6 +5235,7 @@ async function init() {
     const b = btn && state.books.find((x) => x.id === viewId);
     if (!b) return;
     if (btn.dataset.act === 'diary') return openDiary(b);
+    if (btn.dataset.act === 'vote') return openReview(b);
     if (btn.dataset.act.startsWith('quote-')) {
       const act = btn.dataset.act;
       if (act === 'quote-add') { quoteOpen = true; quoteEditId = ''; renderView(b); setTimeout(() => $('quote-text').focus(), 30); return; }
@@ -5621,6 +5721,30 @@ async function init() {
   };
   $('f-owner-add').addEventListener('click', addFormOwner);
   $('f-owner-new').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addFormOwner(); } });
+  $('f-voters').addEventListener('click', (e) => {
+    const t = e.target.closest('[data-voter]');
+    if (!t) return;
+    current.votes[current.voter] = current.rating || 0;
+    current.voter = t.dataset.voter;
+    current.rating = current.votes[current.voter] || 0;
+    renderFormRating();
+  });
+  $('review-voters').addEventListener('click', (e) => {
+    const t = e.target.closest('[data-voter]');
+    if (!t) return;
+    reviewVotes[reviewVoter] = reviewStars; reviewVoter = t.dataset.voter; reviewStars = reviewVotes[reviewVoter] || 0;
+    renderReviewStars();
+  });
+  $('view-body').addEventListener('click', (e) => {
+    const t = e.target.closest('[data-vote-is]'), b = t && state.books.find((x) => x.id === viewId);
+    if (!b) return;
+    const v = voteOf(b, ''), { '': none, ...rest } = b.voti;
+    b.voti = { ...rest, '': { v: 0, at: Date.now() } };
+    setVote(b, t.dataset.voteIs, v);
+    b.updatedAt = Date.now();
+    saveState(); renderView(b); renderList();
+    toast('Il voto ora è di ' + t.dataset.voteIs + '.');
+  });
   bindStars($('f-rating'), () => current.rating, (v) => { current.rating = v; renderFormRating(); });
   $('f-loan-back').addEventListener('click', () => {
     $('f-loanTo').value = '';
@@ -5674,6 +5798,7 @@ async function init() {
     rateQueueSave(rq.v);
     rq.timer = setTimeout(() => { rq.i++; renderRateQueue(); }, 700);
   });
+  $('rq-body').addEventListener('click', (e) => { const t = e.target.closest('[data-voter]'); if (t) { rq.who = t.dataset.voter; renderRateQueue(); } });
   $('rq-body').addEventListener('click', (e) => { if (e.target.closest('.rate-clear')) { clearTimeout(rq.timer); rq.v = 0; rateQueueSave(0); paintRate($('rq-stars'), 0); } });
   $('rq-skip').addEventListener('click', () => { rq.i++; renderRateQueue(); });
   $('rq-back').addEventListener('click', () => { if (rq.i > 0) { rq.i--; renderRateQueue(); } });

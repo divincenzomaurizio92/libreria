@@ -158,8 +158,14 @@ async function pullBooks() {
         // (v93) Modificato anche qui e non ancora inviato: vince la versione più recente, ma quella di questo
         // telefono non si butta: va tra le «Versioni scartate» (Impostazioni), da dove si può rimettere.
         if (!untouched && typeof keepDiscarded === 'function') keepDiscarded(local, remote);
-        state.books[i] = remote; changed = true;
+        // (v105) I voti sono di ognuno: si tengono i più recenti di entrambi, e se manca qualcosa online si rimanda.
+        const voti = mergeVotes(votiOf(local), votiOf(remote));
+        cloud.synced[r.id] = bookSig(remote);
+        state.books[i] = JSON.stringify(voti) === JSON.stringify(mergeVotes(votiOf(remote))) ? remote : { ...remote, voti }; changed = true;
+        continue;
       } else {
+        const voti = mergeVotes(votiOf(remote), votiOf(local));
+        if (JSON.stringify(voti) !== JSON.stringify(mergeVotes(votiOf(local)))) { local.voti = voti; changed = true; }
         continue; // la versione di questo telefono è più recente: partirà con l'invio
       }
       cloud.synced[r.id] = bookSig(remote);

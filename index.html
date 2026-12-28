@@ -8,15 +8,15 @@
 <script>document.documentElement.dataset.theme = 'night';</script>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Libreria">
-<link rel="manifest" href="manifest.webmanifest?v=104">
-<link rel="icon" href="icons/icon.svg?v=104" type="image/svg+xml">
-<link rel="apple-touch-icon" href="icons/icon-180.png?v=104">
+<link rel="manifest" href="manifest.webmanifest?v=105">
+<link rel="icon" href="icons/icon.svg?v=105" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-180.png?v=105">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="mobile-web-app-capable" content="yes">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;1,9..144,400;1,9..144,500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=104">
+<link rel="stylesheet" href="style.css?v=105">
 </head>
 <body>
 <div class="save-warning" id="save-warning" role="alert" hidden>⚠ Le ultime modifiche non sono salvate sul telefono. Scarica un backup dalle Impostazioni.</div>
@@ -336,6 +336,7 @@
     <div class="field">
       <div class="label-row"><label>Voto</label>
         <button type="button" class="plus-btn" id="f-notes-toggle" aria-label="Scrivi un commento" aria-expanded="false" title="Commento"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/></svg></button></div>
+      <div id="f-voters"></div>
       <div class="stars" id="f-rating"></div>
       <div id="f-notes-box" hidden>
         <label for="f-notes" class="sr-only">Commento</label>
@@ -572,6 +573,7 @@
 <div class="peek" id="review" hidden role="dialog" aria-labelledby="review-title">
   <div class="peek-card" id="review-card">
     <h2 id="review-title"></h2>
+    <div id="review-voters"></div>
     <div class="stars" id="review-stars" role="group" aria-label="Voto"></div>
     <label class="review-when">Finito nel <input id="review-when" type="text" placeholder="es. 2026 o 12/03/2026" aria-label="Quando l'hai finito"></label>
     <textarea id="review-text" rows="4" placeholder="Cosa ne pensi? Due righe bastano (facoltativo)" aria-label="La tua recensione"></textarea>
@@ -637,7 +639,7 @@
 <div class="toast" id="toast" hidden role="status"></div>
 <div class="update-bar" id="update-bar" hidden role="status"><span>C'è una versione nuova dell'app</span><button class="btn primary" id="update-go">Aggiorna</button></div>
 
-<script src="vendor/zxing.min.js?v=104"></script>
+<script src="vendor/zxing.min.js?v=105"></script>
 <!-- ============ CARTOLINA DELLA CITAZIONE ============ -->
 <section class="sheet" id="qcard" hidden aria-label="Cartolina della citazione">
   <div class="sheet-head">
@@ -705,8 +707,8 @@
   </div>
 </section>
 
-<script src="app.js?v=104"></script>
-<script src="vendor/supabase.min.js?v=104"></script>
-<script src="cloud.js?v=104"></script>
+<script src="app.js?v=105"></script>
+<script src="vendor/supabase.min.js?v=105"></script>
+<script src="cloud.js?v=105"></script>
 </body>
 </html>

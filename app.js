@@ -20,7 +20,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 
 /* Numero di versione: va aumentato a ogni modifica, qui e nei ?v= di index.html,
    così il telefono scarica i file nuovi invece di usare quelli in memoria. */
-const APP_VERSION = 106; // va tenuto uguale al numero in version.json
+const APP_VERSION = 107; // va tenuto uguale al numero in version.json
 
 const STORAGE_KEY = 'libreria.v1';
 const DEFAULT_GENRES = [
@@ -1022,9 +1022,13 @@ function seriesSuggestions() {
 function duplicateIds() {
   const seen = new Map(), dup = new Set();
   for (const b of state.books.filter(isOwned)) {
+    if (b.forse && state.books.some((x) => x.id === b.forse)) { dup.add(b.id); dup.add(b.forse); } // da decidere: altra edizione o lo stesso?
     for (const k of [b.isbn ? 'i' + b.isbn : '', 't' + norm(b.title) + '|' + norm(b.subtitle) + '|' + norm(b.authors)]) {
       if (!k || k === 't||') continue;
-      if (seen.has(k)) { dup.add(b.id); dup.add(seen.get(k)); } else seen.set(k, b.id);
+      const L = seen.get(k) || [];
+      // (v107) Le edizioni collegate e quelle con ISBN diverso non sono doppioni.
+      for (const o of L) if (edKey(o) !== edKey(b) && !volClash(o, b) && !(o.isbn && b.isbn && o.isbn !== b.isbn)) { dup.add(b.id); dup.add(o.id); }
+      seen.set(k, [...L, b]);
     }
   }
   return dup;
@@ -2288,7 +2292,7 @@ function renderView(b) {
     ['In lettura da', b.status === 'reading' && b.startedAt ? new Date(b.startedAt).toLocaleDateString('it-IT', { month: 'long', year: 'numeric' }) : ''],
     ['Casa editrice', b.publisher], ['Anno di questa edizione', b.year], ['Pagine', b.pages],
     ['Serie', b.series ? b.series + (b.seriesNum ? ', n. ' + b.seriesNum : '') : ''],
-    ['Formato', b.format],
+    ['Edizione', b.edizione], ['Formato', b.format],
     ['Comprato il', b.boughtAt ? itDate(b.boughtAt) : ''], [b.list ? 'Prezzo di copertina' : 'Prezzo pagato', Number(b.price) > 0 ? euro(b.price) : ''],
     ['Lingua', LANGS[b.lang] || ''],
     ['ISBN', b.isbn],
@@ -2316,6 +2320,7 @@ function renderView(b) {
     ${b.plot ? `<p class="view-label">Trama</p><p class="plot${b.plot.length > 320 ? ' clamp' : ''}" id="view-plot">${esc(b.plot)}</p>${b.plot.length > 320 ? '<button class="link-btn" data-act="plot">Leggi tutto</button>' : ''}` : ''}
     ${facts.length ? `<dl class="facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>` : ''}
     ${b.notes ? `<p class="view-label">Commento e note</p><p class="view-comment">${esc(b.notes)}</p>` : ''}
+    ${editionsHtml(b)}
     ${readsHtml(b)}
     ${thoughtsHtml(b)}
     ${quotesHtml(b)}
@@ -3033,10 +3038,15 @@ function quoteDayHtml() {
 
 let current = null; // { book, isNew, selected:Set }
 
-const FIELDS = ['title', 'subtitle', 'authors', 'publisher', 'pages', 'year', 'isbn', 'notes', 'plot', 'readAt', 'shelfRow', 'series', 'seriesNum', 'theme', 'format', 'boughtAt', 'price', 'loanTo', 'loanDate', 'parere', 'consiglio', 'motivoVoto', 'parolaVoto', 'personaggi', 'pubblicatoIl'];
+const FIELDS = ['title', 'subtitle', 'authors', 'publisher', 'pages', 'year', 'isbn', 'notes', 'plot', 'readAt', 'shelfRow', 'series', 'seriesNum', 'theme', 'edizione', 'format', 'boughtAt', 'price', 'loanTo', 'loanDate', 'parere', 'consiglio', 'motivoVoto', 'parolaVoto', 'personaggi', 'pubblicatoIl'];
 
 function openBook(book, opts = {}) {
   const isNew = !book.id;
+  if (isNew && edOf) {
+    const o = state.books.find((x) => x.id === edOf);
+    edOf = null;
+    if (o) { book = { ...book, opera: edKey(o), genres: (book.genres || []).length ? book.genres : [...(o.genres || [])] }; opts = { ...opts, banner: opts.banner || 'Un\'altra edizione di «' + o.title + '».' }; }
+  }
   // Un libro nuovo va dove si sta guardando: in libreria, oppure nella lista desideri aperta.
   const defaultList = viewMode === 'wish' ? (filterList || state.wishlists[0] || '') : '';
   current = { book: { ...book }, isNew, selected: new Set(book.genres || []), list: isNew ? (book.list ?? defaultList) : (book.list || ''), media: new Set(mediaOf(book)) };
@@ -3092,7 +3102,7 @@ function openBook(book, opts = {}) {
   // (v92) Acquisto e prestito: aperto solo se c'è già qualcosa (o il libro è in prestito).
   $('f-buyloan').open = Boolean(book.boughtAt || Number(book.price) > 0 || book.loanTo);
   $('f-buyloan-note').textContent = book.loanTo ? '· prestato a ' + book.loanTo : '';
-  $('f-edition').open = false;
+  $('f-edition').open = Boolean(isNew && book.opera);
   // Un libro che è già in libreria non va nei desideri: la scelta «Dove lo metto» non serve.
   document.querySelector('.field[data-key="list"]').hidden = !isNew && !book.list && !book.biblioteca;
   $('f-presoIl').value = book.presoIl || (current.lib ? today() : '');
@@ -3445,6 +3455,7 @@ function saveBook(noReview) {
     return false;
   }
   b.updatedAt = Date.now();
+  if (!current.isNew) delete b.forse; // aprendo e salvando la scheda si è deciso di tenerlo
   if (current.isNew) {
     b.id = newId();
     b.addedAt = Date.now();
@@ -3592,12 +3603,69 @@ function bookFromCover(l) {
     series: l.collana || '', seriesNum: l.numero ? String(l.numero) : '',
   };
 }
+/* ---------- Edizioni diverse dello stesso libro (v107) ----------
+   Per chi colleziona: stesso titolo e autore non vuol dire stesso libro. Le edizioni si collegano con b.opera (l'identificativo
+   della prima); quelle con lo stesso titolo e autore si riconoscono da sole. I volumi di una serie non sono edizioni. */
+let edOf = null; // si sta aggiungendo un'altra edizione di questo libro
+const edKey = (b) => b.opera || b.id;
+const workTitle = (t) => norm(String(t || '').replace(/[.,:;(\-–—\s]+(?:nuova\s+)?(?:ediz(?:ione)?\b|testo\s.*a fronte|con cd|con audio|versione integrale|integrale\b|illustrata?\b).*$/i, ''));
+const lastName = (s) => norm(firstAuthor(s)).split(' ').pop() || '';
+const volClash = (x, y) => { const p = seriesNumOf(x), q = seriesNumOf(y); return p !== q && Boolean(p || q); };
+function sameWork(x, y) {
+  if (edKey(x) === edKey(y)) return true;
+  const t = workTitle(x.title);
+  return Boolean(t) && t === workTitle(y.title) && Boolean(lastName(x.authors)) && lastName(x.authors) === lastName(y.authors) && !volClash(x, y) && !(norm(x.subtitle) && norm(y.subtitle) && norm(x.subtitle) !== norm(y.subtitle) && x.series);
+}
+const editionsOf = (b) => state.books.filter((x) => x.id !== b.id && sameWork(b, x));
+const edLabel = (b) => [b.edizione, b.publisher, b.year, b.lang && b.lang !== 'it' ? LANGS[b.lang] : ''].filter(Boolean).join(', ') || 'Edizione senza dati';
+const edWhose = (b) => (b.list ? 'Tra i desideri' : isLib(b) ? 'Della biblioteca' : 'Il vostro');
+function linkEditions(x, y) {
+  const from = edKey(y), to = edKey(x);
+  if (from === to) return;
+  for (const b of state.books) if (edKey(b) === from) { b.opera = to; b.updatedAt = Date.now(); }
+}
+function editionsHtml(b) {
+  const L = editionsOf(b);
+  return (L.length ? `<p class="view-label">Le altre edizioni · ${L.length}</p><div class="ed-rail">${L.map((x) => `<button type="button" class="ed-item" data-ed="${esc(x.id)}">${coverHtml(x, true)}<b>${esc(x.title)}</b><span>${esc(edLabel(x))}${x.list ? ' · desiderio' : isLib(x) ? ' · biblioteca' : ''}</span></button>`).join('')}</div>` : '')
+    + `<div class="ed-acts"><button type="button" class="link-btn" data-act="ed-add">+ Aggiungi un'altra edizione</button><button type="button" class="link-btn" data-act="ed-link">Collega un libro che avete</button></div>`;
+}
+function addEdition(b) {
+  hide('view');
+  openScanner('add').then(() => { if (!$('scanner').hidden) setScanStatus('Inquadra il codice o la copertina dell\'altra edizione di «' + b.title + '»'); });
+  edOf = b.id;
+}
+/* Finestra: ne avete già uno. fresh = { title, authors, publisher, year, cover, isbn } di quello nuovo. */
+let edAsk = null;
+function askEdition(same, fresh, onNew) {
+  edAsk = { same, onNew };
+  const twin = fresh.isbn && fresh.isbn === same.isbn, when = same.addedAt ? ', aggiunto il ' + new Date(same.addedAt).toLocaleDateString('it-IT') : '';
+  $('ed-title').textContent = 'Ne avete già uno';
+  $('ed-body').innerHTML = `<div class="ed-pair"><div>${coverHtml(same, true)}<b>${edWhose(same)}</b><span>${esc(edLabel(same))}</span></div><div>${fresh.cover ? coverHtml({ ...fresh, id: '' }, true) : '<span class="cover big ed-q">?</span>'}<b>Questo</b><span>${esc(twin ? 'Stesso ISBN' : edLabel(fresh))}</span></div></div>
+    <p class="hint">«${esc(same.title)}»${esc(when)}. ${twin ? 'Il codice è lo stesso: può essere una seconda copia o una ristampa.' : 'Se la copertina o l\'editore sono diversi, è un\'altra edizione.'}</p>`;
+  $('ed-new').textContent = twin ? 'Aggiungi un\'altra copia' : 'È un\'altra edizione: aggiungila';
+  $('ed-list').innerHTML = '';
+  $('ed-new').hidden = $('ed-open').hidden = false;
+  show('ed-dialog');
+}
+function askLink(b) {
+  edAsk = { link: b };
+  $('ed-title').textContent = 'Quale libro è un\'altra edizione?';
+  $('ed-body').innerHTML = `<p class="hint">Per esempio la versione in un'altra lingua. I due libri restano separati, ma si trovano a vicenda.</p><input type="search" id="ed-q" placeholder="Cerca titolo o autore" aria-label="Cerca tra i vostri libri" autocomplete="off">`;
+  $('ed-new').hidden = $('ed-open').hidden = true;
+  renderLinkList();
+  show('ed-dialog');
+}
+function renderLinkList() {
+  const b = edAsk.link, q = norm($('ed-q').value), raw = $('ed-q').value.trim().toLowerCase();
+  const L = state.books.filter((x) => x.id !== b.id && x.title && !sameWork(b, x) && (raw ? (q && norm(x.title + ' ' + x.authors).includes(q)) || (x.title + ' ' + x.authors).toLowerCase().includes(raw) : lastName(x.authors) && lastName(x.authors) === lastName(b.authors) || (x.lang && x.lang !== (b.lang || 'it')))).slice(0, 12);
+  $('ed-list').innerHTML = L.map((x) => bookRowHtml(x, `data-link="${esc(x.id)}"`)).join('') || (raw ? '<p class="hint">Nessun libro trovato.</p>' : '');
+}
 /* Il libro c'è già? Per ISBN oppure per titolo e autore. */
 function findSameBook(d) {
   if (d.isbn) { const x = state.books.find((b) => b.isbn === d.isbn); if (x) return x; }
   const t = norm(d.title), a = norm(firstAuthor(d.authors));
   if (!t) return null;
-  return state.books.find((b) => norm(b.title) === t && (!a || !b.authors || norm(firstAuthor(b.authors)) === a)) || null;
+  return state.books.find((b) => norm(b.title) === t && (!a || !b.authors || norm(firstAuthor(b.authors)) === a) && !volClash(b, { ...d, series: d.series || '' })) || null;
 }
 /* Con l'ISBN trovato si completano dai cataloghi trama, genere e quello che manca (la copertina resta la foto). */
 async function enrichFromCatalogs(d) {
@@ -3623,7 +3691,8 @@ async function coverFromScanner(canvas) {
   if (navigator.vibrate) navigator.vibrate(40);
   flashFrame('hit');
   if (scan.mode === 'batch') {
-    batch.items.push({ isbn: '', state: 'wait', id: '', photo: canvas, lib: viewMode === 'lib' });
+    if (batch.needCover) { batch.needCover.photo = canvas; batch.needCover.state = 'wait'; batch.needCover = null; }
+    else batch.items.push({ isbn: '', state: 'wait', id: '', photo: canvas, lib: viewMode === 'lib' });
     setScanStatus('Copertina presa. Avanti il prossimo');
     renderBatchBar();
     runBatch();
@@ -3645,11 +3714,16 @@ async function coverFromScanner(canvas) {
       return;
     }
     stopCamera(); hide('scanner');
-    if (same) return openDup(same);
+    const go = async () => {
     await enrichFromCatalogs(d);
     const s2 = suggestGenres(d._subjects, d.authors, d.plot);
     delete d._subjects;
-    openBook({ ...d, cover, genres: s2.genres }, { banner: 'Riconosciuto dalla foto della copertina: controlla i dati prima di salvare.' });
+    openBook({ ...d, cover, genres: s2.genres }, { banner: (edOf ? 'Un\'altra edizione, riconosciuta' : 'Riconosciuto') + ' dalla foto della copertina: controlla i dati prima di salvare.' });
+    };
+    if (edOf || !same) return go();
+    if (isLib(same) || same.list) return openDup(same);
+    // L'ISBN trovato partendo dalla copertina può essere quello dell'edizione più comune: se è un'altra edizione non si tiene.
+    return askEdition(same, { ...d, cover, isbn: d.isbn === same.isbn ? '' : d.isbn }, () => { edOf = same.id; if (d.isbn === same.isbn) d.isbn = ''; go(); });
   } catch (e) {
     scan.paused = false;
     setScanStatus('Non sono riuscito a leggerla (' + (e.message || 'errore') + '). Riprova con più luce.');
@@ -3681,9 +3755,10 @@ async function refillFromCatalogs() {
 }
 
 /* Da un ISBN alla scheda precompilata. È il cuore dell'app. */
-async function handleIsbn(isbn) {
+async function handleIsbn(isbn, again) {
   const dup = state.books.find((b) => b.isbn === isbn);
-  if (dup) {
+  if (dup && !again && !isLib(dup) && !dup.list) return askEdition(dup, { isbn, title: dup.title, cover: dup.cover }, () => { edOf = dup.id; handleIsbn(isbn, true); });
+  if (dup && !again) {
     const when = dup.addedAt ? ' il ' + new Date(dup.addedAt).toLocaleDateString('it-IT') : '';
     openDup(dup, when ? ' (aggiunto' + when + ')' : '');
     return;
@@ -3751,23 +3826,126 @@ async function nativeDetector() {
   return scan.native;
 }
 
+/* (v107) Lettore forte per iPhone (e di riserva per tutti): zxing-cpp in WebAssembly, si carica solo aprendo lo scanner.
+   A ogni fotogramma un passaggio diverso, perché ognuno legge codici che gli altri non vedono:
+   0 = fotogramma intero (anche storto, scuro o fuori centro); 1 e 3 = centro ingrandito e reso nitido; 2 = centro ingrandito. */
+let strong = null;
+function strongReader() {
+  if (strong) return strong;
+  strong = new Promise((resolve) => {
+    const s = document.createElement('script');
+    s.src = 'vendor/zxing-wasm.js?v=' + APP_VERSION;
+    s.onload = async () => {
+      try {
+        await ZXingWASM.prepareZXingModule({ overrides: { locateFile: (p) => (p.endsWith('.wasm') ? 'vendor/zxing_reader.wasm' : p) }, fireImmediately: true });
+        resolve(ZXingWASM);
+      } catch (e) { resolve(null); }
+    };
+    s.onerror = () => resolve(null);
+    document.head.appendChild(s);
+  }).then((r) => { if (!r) strong = null; return r; });
+  return strong;
+}
+function sharpen(d, amount, rad) {
+  const w = d.width, hh = d.height, n = w * hh, g = new Float32Array(n), px = d.data;
+  for (let i = 0; i < n; i++) g[i] = px[i * 4] * 0.3 + px[i * 4 + 1] * 0.59 + px[i * 4 + 2] * 0.11;
+  let m = g;
+  for (let q = 0; q < 2; q++) {
+    const o = new Float32Array(n), k = 2 * rad + 1;
+    for (let y = 0; y < hh; y++) {
+      const r = y * w; let sum = 0;
+      for (let i = -rad; i <= rad; i++) sum += m[r + Math.max(0, i)];
+      for (let x = 0; x < w; x++) { o[r + x] = sum / k; sum += m[r + Math.min(w - 1, x + rad + 1)] - m[r + Math.max(0, x - rad)]; }
+    }
+    m = o;
+  }
+  const out = new Uint8ClampedArray(n * 4);
+  for (let i = 0; i < n; i++) { out[i * 4] = out[i * 4 + 1] = out[i * 4 + 2] = g[i] + (g[i] - m[i]) * amount; out[i * 4 + 3] = 255; }
+  return new ImageData(out, w, hh);
+}
+async function strongPass(lib, source, w, h, pass) {
+  const cv = scan.canvas || (scan.canvas = document.createElement('canvas')), x = cv.getContext('2d', { willReadFrequently: true });
+  if (pass === 0) { const k = Math.min(1, 1920 / Math.max(w, h)); cv.width = Math.round(w * k); cv.height = Math.round(h * k); x.drawImage(source, 0, 0, cv.width, cv.height); }
+  else {
+    // La fascia centrale del riquadro, ingrandita: al massimo 1700 punti di larghezza per restare veloci.
+    const sw = w * 0.8, sh = Math.min(h * 0.5, sw * 0.66), k = Math.min(2, 1700 / sw);
+    cv.width = Math.round(sw * k); cv.height = Math.round(sh * k); x.imageSmoothingQuality = 'high';
+    x.drawImage(source, (w - sw) / 2, (h - sh) / 2, sw, sh, 0, 0, cv.width, cv.height);
+  }
+  let d = x.getImageData(0, 0, cv.width, cv.height);
+  if (pass === 1 || pass === 3) d = sharpen(d, 2.5, 5);
+  const r = await lib.readBarcodes(d, { formats: ['EAN13'], tryHarder: true, tryRotate: true, tryInvert: false, tryDownscale: true, maxNumberOfSymbols: 1, binarizer: pass === 3 ? 'FixedThreshold' : 'LocalAverage' });
+  return r.length ? r[0].text : '';
+}
+/* Un codice 978/979 letto dall'immagine com'è vale subito. Quelli letti dall'immagine resa nitida (sure = false) e gli altri codici
+   (edicola, codici interni) solo se letti due volte uguali: da sfocati capita di leggere un numero sbagliato. */
+function trustCode(text, sure = true) {
+  if (!text) return '';
+  if (sure && toIsbn13(text)) { scan.doubt = ''; return text; }
+  if (scan.doubt === text) return text;
+  scan.doubt = text;
+  return '';
+}
 async function readFrame(source, w, h) {
   const detector = await nativeDetector();
+  let native = '';
   if (detector) {
-    try {
-      const codes = await detector.detect(source);
-      if (codes.length) return codes[0].rawValue;
-      return '';
-    } catch (e) { scan.native = false; }
+    try { const codes = await detector.detect(source); if (codes.length) return codes[0].rawValue; native = 'vuoto'; } catch (e) { scan.native = false; }
   }
-  // Riserva (iPhone): si ritaglia la fascia centrale del fotogramma e la si passa a ZXing.
+  const lib = await Promise.race([strongReader(), new Promise((r) => setTimeout(() => r(undefined), 40))]);
+  if (lib) {
+    try { scan.pass = ((scan.pass ?? -1) + 1) % 4; const p = scan.pass; return trustCode(await strongPass(lib, source, w, h, p), p === 0 || p === 2); } catch (e) { /* si usa la riserva */ }
+  }
+  if (native) return '';
+  // Riserva: finché il lettore forte non è pronto, la fascia centrale passa a ZXing.
   const c = scan.canvas || (scan.canvas = document.createElement('canvas'));
   const sx = w * 0.06, sw = w * 0.88, sy = h * 0.28, sh = h * 0.44;
   const scale = Math.min(1, 1100 / sw);
   c.width = Math.round(sw * scale);
   c.height = Math.round(sh * scale);
   c.getContext('2d', { willReadFrequently: true }).drawImage(source, sx, sy, sw, sh, 0, 0, c.width, c.height);
-  return decodeCanvas(c);
+  return trustCode(decodeCanvas(c));
+}
+// Una foto ferma: tutti i passaggi, uno dopo l'altro.
+async function readStill(canvas) {
+  const detector = await nativeDetector();
+  if (detector) { try { const r = await detector.detect(canvas); if (r.length) return r[0].rawValue; } catch (e) { /* lettore forte sotto */ } }
+  const lib = await strongReader();
+  let sharp = '';
+  if (lib) for (const p of [0, 2, 1, 3]) {
+    try {
+      const t = await strongPass(lib, canvas, canvas.width, canvas.height, p);
+      if (toIsbn13(t) && (p === 0 || p === 2 || t === sharp)) return t;
+      if (toIsbn13(t)) sharp = t;
+    } catch (e) { /* prossimo */ }
+  }
+  const t = decodeCanvas(canvas);
+  return toIsbn13(t) ? t : '';
+}
+/* (v107) L'ISBN scritto in cifre, per i libri senza codice a barre: dietro, o nelle prime pagine. */
+function isbnFromText(lines) {
+  const text = lines.join('\n').replace(/[‐‑–—]/g, '-');
+  for (const m of text.matchAll(/97[89](?:[ -]?\d){10}/g)) { const i = toIsbn13(m[0]); if (i) return i; }
+  // Quello vecchio, di 10 cifre, solo accanto alla scritta ISBN: da solo potrebbe essere un telefono.
+  for (const m of text.matchAll(/ISBN[^\d]{0,12}(\d(?:[ -]?\d){8}[ -]?[\dXx])/gi)) { const i = toIsbn13(m[1]); if (i) return i; }
+  return '';
+}
+async function readPrinted(canvas) {
+  scan.paused = true;
+  setScanStatus('Leggo il codice dalla foto…');
+  try {
+    let text = await readStill(canvas);
+    if (!text) {
+      if (!canCoverAI()) throw new Error('il codice a barre non si legge; per leggere le cifre serve la libreria online');
+      setScanStatus('✨ Leggo le cifre dell\'ISBN…');
+      const r = await askClaude({ azione: 'pagina', immagine: canvas.toDataURL('image/jpeg', 0.85).split(',')[1] });
+      if (!r || !r.ok) throw new Error((r && r.error) || 'nessuna risposta');
+      text = isbnFromText(r.righe || []);
+      if (!text) throw new Error('qui non vedo un ISBN: prova con la foto della copertina');
+    }
+    scan.paused = false;
+    await onCode(text);
+  } catch (e) { scan.paused = false; setScanStatus('Non riuscito: ' + (e.message || 'riprova') + '.'); }
 }
 
 const scanHint = () => (viewMode === 'lib' ? 'Codice coperto dall\'etichetta? Inquadra la copertina e tocca «Foto copertina»' : 'Inquadra il codice a barre sul retro del libro');
@@ -3776,7 +3954,7 @@ async function openScanner(mode) {
   show('scanner');
   setScanStatus('Avvio la fotocamera…');
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    setScanStatus('Fotocamera non disponibile qui. Usa «Fotografa il codice» o «Scrivi l\'ISBN».');
+    setScanStatus('Fotocamera non disponibile qui. Usa «Leggi l\'ISBN scritto» o «Scrivi l\'ISBN».');
     return;
   }
   try {
@@ -3797,8 +3975,20 @@ async function openScanner(mode) {
   const caps = track && track.getCapabilities ? track.getCapabilities() : {};
   $('scan-torch').hidden = !caps.torch;
   $('scan-torch').dataset.on = '';
+  $('scan-zoom').hidden = !(caps.zoom && caps.zoom.max >= 2);
+  $('scan-zoom').dataset.on = '';
+  $('scan-zoom').textContent = '2×';
+  strongReader();
+  scan.lastHit = Date.now(); scan.doubt = '';
   setScanStatus(scanHint());
   scan.timer = setInterval(scanTick, 160);
+}
+
+async function toggleZoom() {
+  const track = scan.stream && scan.stream.getVideoTracks()[0];
+  if (!track) return;
+  const on = !$('scan-zoom').dataset.on;
+  try { await track.applyConstraints({ advanced: [{ zoom: on ? 2 : 1 }] }); $('scan-zoom').dataset.on = on ? '1' : ''; $('scan-zoom').textContent = on ? '1×' : '2×'; } catch (e) { $('scan-zoom').hidden = true; }
 }
 
 async function scanTick() {
@@ -3807,7 +3997,11 @@ async function scanTick() {
   scan.busy = true;
   try {
     const text = await readFrame(video, video.videoWidth, video.videoHeight);
-    if (text) await onCode(text);
+    if (text) { scan.lastHit = Date.now(); scan.coach = false; await onCode(text); }
+    else if (!scan.coach && Date.now() - scan.lastHit > 7000) {
+      scan.coach = true;
+      setScanStatus('Non lo leggo ancora: allontana il telefono finché è nitido. Se il codice manca o è rovinato, tocca «Leggi l\'ISBN scritto» o «Foto copertina».');
+    }
   } finally {
     scan.busy = false;
   }
@@ -3886,6 +4080,7 @@ function batchCode(isbn, code) {
   const key = isbn || code;
   if (batch.seen.has(key)) return; // il codice resta inquadrato per qualche istante: si conta una volta sola
   batch.seen.add(key);
+  batch.needCover = null;
   const dup = isbn ? state.books.find((b) => b.isbn === isbn) : byBarcode(code);
   if (dup) {
     if (navigator.vibrate) navigator.vibrate([40, 60, 40]);
@@ -3921,7 +4116,20 @@ async function batchLookup(item) {
       const { libro, cover } = await coverAI(item.photo, true);
       item.photo = null;
       const d = bookFromCover(libro);
-      if (findSameBook(d)) { item.state = 'dup'; return; }
+      const fill = item.id && state.books.find((x) => x.id === item.id);
+      if (fill) {
+        // La foto completa un codice che i cataloghi non conoscono: l'ISBN letto dal codice a barre resta.
+        for (const k of ['title', 'subtitle', 'authors', 'publisher', 'year', 'pages', 'lang', 'series', 'seriesNum']) if (!fill[k] && d[k]) fill[k] = d[k];
+        fill.cover = cover;
+        if (!(fill.genres || []).length) fill.genres = suggestGenres([], d.authors, '').genres.filter((g) => state.genres.includes(g));
+        const twin = editionsOf(fill).find((x) => isOwned(x));
+        if (twin) { fill.opera = edKey(twin); }
+        fill.updatedAt = Date.now(); item.state = 'ok'; saveState();
+        return;
+      }
+      // (v107) Stesso titolo e autore: può essere un'altra edizione. Si aggiunge sempre e nel riepilogo si decide.
+      const same = findSameBook(d);
+      if (same) { item.twin = same.id; d.opera = edKey(same); d.forse = same.id; if (d.isbn === same.isbn) d.isbn = ''; }
       await enrichFromCatalogs(d);
       const subj = d._subjects; delete d._subjects;
       const b = { id: newId(), addedAt: Date.now(), updatedAt: Date.now(), owners: [], list: '', status: '', ...(item.lib ? libNew() : {}), ...d, cover,
@@ -3985,7 +4193,11 @@ async function runBatch() {
       await batchLookup(item);
       const b = state.books.find((x) => x.id === item.id);
       if (b && item.later) { for (const change of item.later) change(b); item.later = null; b.updatedAt = Date.now(); saveState(); }
-      if (scan.mode === 'batch' && !$('scanner').hidden && b) setScanStatus(item.state === 'ok' ? '✓ ' + (b.title || item.isbn) : 'Non trovato: lo completi alla fine');
+      if (scan.mode === 'batch' && !$('scanner').hidden && b) {
+        const lastOne = batch.items[batch.items.length - 1] === item;
+        batch.needCover = lastOne && item.state === 'notfound' && item.isbn && canCoverAI() ? item : null;
+        setScanStatus(item.twin ? '✓ ' + b.title + ': ne avete già uno, alla fine scegli' : item.state === 'ok' ? '✓ ' + (b.title || item.isbn) : batch.needCover ? 'I cataloghi non lo conoscono: gira il libro e tocca «Foto copertina»' : 'Non trovato: lo completi alla fine');
+      }
       else if (scan.mode === 'batch' && !$('scanner').hidden && item.state === 'dup') setScanStatus('Quella copertina è di un libro che avete già');
       else if (scan.mode === 'batch' && !$('scanner').hidden && item.state === 'failed' && !item.isbn) setScanStatus('Copertina non letta: riprova con più luce');
       renderBatchBar();
@@ -4025,6 +4237,8 @@ function renderBatch() {
   $('batch-apply').hidden = !books.length;
   $('batch').classList.toggle('is-lib', books.some(isLib)); // i libri della biblioteca non hanno né proprietario né mobile
   const order = (r) => (r[0].state === 'wait' ? 2 : r[1] && (r[0].state !== 'ok' || isIncomplete(r[1])) ? 0 : 1);
+  const twins = rows.filter(([it, b]) => b && it.twin && state.books.some((x) => x.id === it.twin));
+  $('batch-twins').innerHTML = twins.length ? `<p class="view-label">Ne avete già uno: è un'altra edizione?</p>` + twins.map(([it, b]) => { const o = state.books.find((x) => x.id === it.twin); return `<div class="twin"><div class="ed-pair"><div>${coverHtml(o, true)}<b>${edWhose(o)}</b><span>${esc(edLabel(o))}</span></div><div>${coverHtml(b, true)}<b>Questo</b><span>${esc(edLabel(b))}</span></div></div><p class="twin-t">${esc(b.title)}</p><div class="row"><button type="button" class="btn primary" data-twin-keep="${esc(b.id)}">Altra edizione</button><button type="button" class="btn ghost" data-twin-drop="${esc(b.id)}">È lo stesso: togli</button></div></div>`; }).join('') : '';
   $('batch-list').innerHTML = [...rows].sort((a, b) => order(a) - order(b)).map(([it, b]) => (b
     ? bookRowHtml(it.state === 'ok' ? b : { ...b, title: b.title || (it.state === 'code' ? 'Codice da edicola o interno: scrivi il titolo' : it.state === 'failed' ? 'Non cercato: mancava la connessione' : 'Non trovato nei cataloghi'), authors: b.authors || (it.code ? 'Codice ' + it.code : 'ISBN ' + it.isbn) }, `data-id="${esc(b.id)}"`)
       + (canRotate(b.cover) ? `<button type="button" class="btn ghost batch-turn" data-turn="${esc(b.id)}" aria-label="Gira la copertina di ${esc(b.title || 'questo libro')}">${TURN_ICON}Gira la copertina</button>` : '')
@@ -4414,12 +4628,7 @@ async function scanFromPhoto(file) {
     c.height = Math.round(img.height * scale);
     c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
     URL.revokeObjectURL(url);
-    let text = '';
-    const detector = await nativeDetector();
-    if (detector) { try { const r = await detector.detect(c); text = r.length ? r[0].rawValue : ''; } catch (e) { /* ZXing sotto */ } }
-    if (!text) text = decodeCanvas(c);
-    if (text) await onCode(text);
-    else setScanStatus('Nella foto non leggo il codice. Riprova più da vicino e con buona luce.');
+    await readPrinted(c);
   };
   img.onerror = () => setScanStatus('Foto non leggibile, riprova.');
   img.src = url;
@@ -4463,7 +4672,7 @@ function pickManualResult(i) {
   // Per un libro da edicola il risultato è un'altra edizione: niente controllo doppioni sul suo ISBN.
   const dup = !pendingBarcode && data.isbn && state.books.find((b) => b.isbn === data.isbn);
   hide('manual');
-  if (dup) return openDup(dup);
+  if (dup) return handleIsbn(data.isbn);
   const s = suggestGenres(data.subjects, data.authors, data.description);
   const code = pendingBarcode;
   pendingBarcode = '';
@@ -4808,7 +5017,7 @@ function hide(id) { $(id).hidden = true; scheduleBackSync(); }
    Il gesto o il tasto indietro chiude prima ciò che è aperto sopra l'elenco (anteprima, scheda,
    modulo, scanner…), poi l'elenco filtrato da un'etichetta, e solo alla fine esce dall'app.
    Si ottiene tenendo nella cronologia del browser una voce "di guardia" finché qualcosa è aperto. */
-const LAYERS = ['foto-new', 'foto-view', 'qcard', 'qphoto', 'sugg', 'pick', 'review', 'diary', 'bulk', 'book', 'view', 'import', 'year', 'settings', 'manual', 'scanner', 'assign', 'batch', 'arrange', 'filter-sheet'];
+const LAYERS = ['ed-dialog', 'foto-new', 'foto-view', 'qcard', 'qphoto', 'sugg', 'pick', 'review', 'diary', 'bulk', 'book', 'view', 'import', 'year', 'settings', 'manual', 'scanner', 'assign', 'batch', 'arrange', 'filter-sheet'];
 let backGuard = false;
 let backPending = false;
 let backQueued = false;
@@ -4834,7 +5043,8 @@ function goHome() {
 
 function closeLayer(layer) {
   if (layer === 'peek') closePeek();
-  else if (layer === 'scanner') closeScanner();
+  else if (layer === 'scanner') { edOf = null; closeScanner(); }
+  else if (layer === 'manual') { edOf = null; hide('manual'); }
   else if (layer === 'filtered') $('btn-back').click();
   else if (layer === 'home') goHome();
   else if (layer === 'book') closeBookForm();
@@ -5247,6 +5457,8 @@ async function init() {
     if (!b) return;
     if (btn.dataset.act === 'diary') return openDiary(b);
     if (btn.dataset.act === 'vote') return openReview(b);
+    if (btn.dataset.act === 'ed-add') return addEdition(b);
+    if (btn.dataset.act === 'ed-link') return askLink(b);
     if (btn.dataset.act.startsWith('quote-')) {
       const act = btn.dataset.act;
       if (act === 'quote-add') { quoteOpen = true; quoteEditId = ''; renderView(b); setTimeout(() => $('quote-text').focus(), 30); return; }
@@ -5568,7 +5780,7 @@ async function init() {
 
   // Scanner
   $('btn-scan').addEventListener('click', () => { stickyStatus = ''; openScanner(); });
-  $('scan-close').addEventListener('click', closeScanner);
+  $('scan-close').addEventListener('click', () => { edOf = null; closeScanner(); });
   $('scan-mode-add').addEventListener('click', () => setScanMode('add'));
   $('scan-mode-check').addEventListener('click', () => setScanMode('check'));
   $('scan-mode-batch').addEventListener('click', () => { setScanMode('batch'); beep(); });
@@ -5632,6 +5844,29 @@ async function init() {
     const s = btn.classList.contains('on') ? '' : btn.dataset.status;
     batchApply((b) => setStatus(b, s, { bulk: true }));
   });
+  $('batch-twins').addEventListener('click', (e) => {
+    const k = e.target.closest('[data-twin-keep]'), d = e.target.closest('[data-twin-drop]');
+    if (!k && !d) return;
+    const id = k ? k.dataset.twinKeep : d.dataset.twinDrop, it = batch.items.find((x) => x.id === id), b = state.books.find((x) => x.id === id);
+    if (it) it.twin = '';
+    if (b) {
+      if (k) { delete b.forse; b.updatedAt = Date.now(); }
+      else { state.books = state.books.filter((x) => x !== b); if (it) it.id = ''; }
+      saveState();
+    }
+    renderBatch(); renderList();
+    toast(k ? 'Tenuta come altra edizione.' : 'Tolto: resta quello che avevate.');
+  });
+  $('ed-new').addEventListener('click', () => { const f = edAsk && edAsk.onNew; hide('ed-dialog'); if (f) f(); });
+  $('ed-open').addEventListener('click', () => { const b = edAsk && edAsk.same; hide('ed-dialog'); if (b) openView(b); });
+  $('ed-cancel').addEventListener('click', () => { edOf = null; hide('ed-dialog'); });
+  $('ed-dialog').addEventListener('input', (e) => { if (e.target.id === 'ed-q') renderLinkList(); });
+  $('ed-list').addEventListener('click', (e) => {
+    const r = e.target.closest('[data-link]'), x = r && state.books.find((y) => y.id === r.dataset.link);
+    if (!x) return;
+    linkEditions(edAsk.link, x); saveState(); hide('ed-dialog'); renderView(edAsk.link); renderList();
+    toast('Collegati: ora si trovano a vicenda.');
+  });
   $('batch-list').addEventListener('click', async (e) => {
     const turn = e.target.closest('[data-turn]');
     if (turn) {
@@ -5665,6 +5900,8 @@ async function init() {
   });
   $('scan-torch').addEventListener('click', toggleTorch);
   $('scan-type').addEventListener('click', () => { closeScanner(); openManual(); });
+  $('scan-print').addEventListener('click', () => { if (scan.paused) return; const c = grabFrame(); if (c) { if (navigator.vibrate) navigator.vibrate(40); readPrinted(c); } else $('scan-photo').click(); });
+  $('scan-zoom').addEventListener('click', toggleZoom);
   $('scan-photo').addEventListener('change', (e) => { if (e.target.files[0]) scanFromPhoto(e.target.files[0]); e.target.value = ''; });
   $('scan-cover').addEventListener('click', () => {
     if (scan.paused && scan.mode !== 'check') return;
@@ -5747,6 +5984,7 @@ async function init() {
     reviewVotes[reviewVoter] = reviewStars; reviewVoter = t.dataset.voter; reviewStars = reviewVotes[reviewVoter] || 0;
     renderReviewStars();
   });
+  $('view-body').addEventListener('click', (e) => { const t = e.target.closest('[data-ed]'), x = t && state.books.find((y) => y.id === t.dataset.ed); if (x) openView(x); });
   $('view-body').addEventListener('click', (e) => {
     const t = e.target.closest('[data-vote-is]'), b = t && state.books.find((x) => x.id === viewId);
     if (!b) return;

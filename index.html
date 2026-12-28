@@ -8,15 +8,15 @@
 <script>document.documentElement.dataset.theme = 'night';</script>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Libreria">
-<link rel="manifest" href="manifest.webmanifest?v=106">
-<link rel="icon" href="icons/icon.svg?v=106" type="image/svg+xml">
-<link rel="apple-touch-icon" href="icons/icon-180.png?v=106">
+<link rel="manifest" href="manifest.webmanifest?v=107">
+<link rel="icon" href="icons/icon.svg?v=107" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-180.png?v=107">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="mobile-web-app-capable" content="yes">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;1,9..144,400;1,9..144,500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=106">
+<link rel="stylesheet" href="style.css?v=107">
 </head>
 <body>
 <div class="save-warning" id="save-warning" role="alert" hidden>⚠ Le ultime modifiche non sono salvate sul telefono. Scarica un backup dalle Impostazioni.</div>
@@ -116,9 +116,9 @@
     <input type="file" id="scan-cover-file" accept="image/*" capture="environment" hidden>
     <div class="scan-actions">
       <button class="btn dark" id="scan-type">Scrivi l'ISBN</button>
-      <label class="btn dark">Fotografa il codice
-        <input type="file" id="scan-photo" accept="image/*" capture="environment" hidden>
-      </label>
+      <button class="btn dark" id="scan-zoom" hidden aria-label="Ingrandisci">2×</button>
+      <button class="btn dark" id="scan-print">Leggi l'ISBN scritto</button>
+      <input type="file" id="scan-photo" accept="image/*" capture="environment" hidden>
     </div>
   </div>
 </section>
@@ -140,6 +140,7 @@
       <div class="seg" id="batch-status"></div>
     </div>
     <h3>I libri</h3>
+    <div id="batch-twins"></div>
     <div id="batch-list" class="rows-in"></div>
   </div>
 </section>
@@ -263,6 +264,10 @@
     </div>
     <details class="fold" id="f-edition">
       <summary>Dettagli dell'edizione <small id="f-edition-note"></small></summary>
+    <div class="field">
+      <label for="f-edizione">Edizione <small>(per chi colleziona)</small></label>
+      <input id="f-edizione" type="text" placeholder="Es. anniversario, illustrata, prima edizione">
+    </div>
     <div class="field" data-key="publisher">
       <label for="f-publisher">Casa editrice</label>
       <input id="f-publisher" type="text">
@@ -611,6 +616,17 @@
   </div>
 </section>
 
+<!-- ============ EDIZIONI (v107) ============ -->
+<div class="peek" id="ed-dialog" hidden role="dialog" aria-labelledby="ed-title">
+  <div class="peek-card ed-card">
+    <h2 id="ed-title"></h2>
+    <div id="ed-body"></div>
+    <div id="ed-list"></div>
+    <button class="btn primary wide" id="ed-new">È un'altra edizione: aggiungila</button>
+    <div class="row"><button class="btn ghost" id="ed-open" style="flex:1">Apri il vostro</button><button class="btn ghost" id="ed-cancel" style="flex:1">Annulla</button></div>
+  </div>
+</div>
+
 <div class="select-bar" id="select-bar" hidden>
   <button class="btn ghost" id="select-cancel">Annulla</button>
   <span id="select-count">0 selezionati</span>
@@ -657,7 +673,7 @@
 <div class="toast" id="toast" hidden role="status"></div>
 <div class="update-bar" id="update-bar" hidden role="status"><span>C'è una versione nuova dell'app</span><button class="btn primary" id="update-go">Aggiorna</button></div>
 
-<script src="vendor/zxing.min.js?v=106"></script>
+<script src="vendor/zxing.min.js?v=107"></script>
 <!-- ============ CARTOLINA DELLA CITAZIONE ============ -->
 <section class="sheet" id="qcard" hidden aria-label="Cartolina della citazione">
   <div class="sheet-head">
@@ -728,9 +744,9 @@
   </div>
 </section>
 
-<script src="app.js?v=106"></script>
-<script src="vendor/supabase.min.js?v=106"></script>
-<script src="cloud.js?v=106"></script>
-<script src="foto.js?v=106"></script>
+<script src="app.js?v=107"></script>
+<script src="vendor/supabase.min.js?v=107"></script>
+<script src="cloud.js?v=107"></script>
+<script src="foto.js?v=107"></script>
 </body>
 </html>

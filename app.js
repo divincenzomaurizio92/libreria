@@ -20,7 +20,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 
 /* Numero di versione: va aumentato a ogni modifica, qui e nei ?v= di index.html,
    così il telefono scarica i file nuovi invece di usare quelli in memoria. */
-const APP_VERSION = 112; // va tenuto uguale al numero in version.json
+const APP_VERSION = 113; // va tenuto uguale al numero in version.json
 
 const STORAGE_KEY = 'libreria.v1';
 const DEFAULT_GENRES = [
@@ -332,8 +332,10 @@ function votesHtml(b) {
    il libro resta «In corso». */
 function finishReading(b, who) {
   b.reads = readsOf(b);
-  const open = b.reads.filter((r) => !r.end && (r.who === who || !r.who)).pop();
-  if (open) { open.end = today(); if (!open.who) open.who = who; }
+  // (v113) Se la stessa lettura risulta aperta due volte (due tocchi, due telefoni) si chiude una volta sola, dalla data più vecchia:
+  // prima ne restava una aperta, e in Home il libro sembrava non finito.
+  const mine = b.reads.filter((r) => !r.end && (r.who === who || !r.who)).sort((x, y) => String(x.start || '9').localeCompare(String(y.start || '9')));
+  if (mine.length) { mine[0].end = today(); mine[0].who = mine[0].who || who; b.reads = b.reads.filter((r) => !mine.includes(r, 1)); }
   else b.reads.push({ id: newId(), who, start: b.startedAt || '', end: today() });
   if (b.reads.some((r) => !r.end)) { b.status = 'reading'; return; }
   b.status = 'read';
@@ -3410,19 +3412,21 @@ function readForm() {
 
 /* Appena un libro diventa «Letto» si chiede com'era: stelle da 1 a 5 e due righe di commento.
    Si può sempre rimandare: voto e commento restano modificabili dalla scheda. */
+let reviewLater = null; // cosa fare se si sceglie «Più tardi»
 let reviewId = '', reviewStars = 0, reviewVoter = '', reviewVotes = {};
 function renderReviewStars() {
   $('review-voters').innerHTML = voterChips({ ...reviewVotes, [reviewVoter]: reviewStars }, reviewVoter);
   paintRate($('review-stars'), reviewStars);
 }
-function openReview(b) {
-  reviewId = b.id;
+function openReview(b, later) {
+  reviewId = b.id; reviewLater = later || null;
   reviewVotes = votesOf(b);
   reviewVoter = defaultVoter(b);
   reviewStars = reviewVotes[reviewVoter] || 0;
   $('review-title').textContent = 'Com\'era «' + (b.title || 'questo libro') + '»?';
   $('review-text').value = b.notes || '';
   $('review-when').value = b.readAt || '';
+  $('review-when').parentNode.hidden = b.status !== 'read'; // lo sta ancora leggendo qualcun altro: la data del libro non c'è
   $('review-card').style.setProperty('--book', bookColor(b));
   renderReviewStars();
   show('review');
@@ -5538,7 +5542,8 @@ async function init() {
       if (!b) return;
       const prev = { status: b.status, readAt: b.readAt, startedAt: b.startedAt, reads: JSON.parse(JSON.stringify(readsOf(b))) };
       finishReading(b, readerFor(b)); b.updatedAt = Date.now(); saveState(); renderList();
-      toast('«' + b.title + '» segnato come letto, con la data di oggi.', 'Annulla', () => { Object.assign(b, prev); b.updatedAt = Date.now(); saveState(); renderList(); });
+      // (v113) La stessa finestra che si apre toccando «Letto» nella scheda. Con «Più tardi» resta la possibilità di annullare.
+      openReview(b, () => toast('«' + b.title + '» segnato come letto, con la data di oggi.', 'Annulla', () => { Object.assign(b, prev); b.updatedAt = Date.now(); saveState(); renderList(); }));
     }
   }, true);
   $('btn-arrange').addEventListener('click', () => { renderArrange(); show('arrange'); $('arrange-body').parentNode.scrollTop = 0; });
@@ -6321,7 +6326,7 @@ async function init() {
   });
   bindStars($('review-stars'), () => reviewStars, (v) => { reviewStars = v; renderReviewStars(); });
   $('review-save').addEventListener('click', saveReview);
-  $('review-later').addEventListener('click', () => hide('review'));
+  $('review-later').addEventListener('click', () => { hide('review'); if (reviewLater) reviewLater(); reviewLater = null; });
   $('review').addEventListener('click', (e) => { if (e.target === $('review')) hide('review'); });
   $('book-refill').addEventListener('click', refillFromCatalogs);
   $('book-delete').addEventListener('click', () => {

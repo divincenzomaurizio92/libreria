@@ -20,7 +20,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 
 /* Numero di versione: va aumentato a ogni modifica, qui e nei ?v= di index.html,
    così il telefono scarica i file nuovi invece di usare quelli in memoria. */
-const APP_VERSION = 113; // va tenuto uguale al numero in version.json
+const APP_VERSION = 114; // va tenuto uguale al numero in version.json
 
 const STORAGE_KEY = 'libreria.v1';
 const DEFAULT_GENRES = [
@@ -1486,6 +1486,9 @@ function openSugg(i) {
   if (!it) return;
   const own = haveIt(it);
   if (own) return openView(own);
+  showSugg(it);
+}
+function showSugg(it) {
   suggOpen = it;
   renderSugg();
   show('sugg');
@@ -1768,7 +1771,7 @@ function renderHome() {
       <button class="icon-btn" data-home="settings" aria-label="Impostazioni e backup">${svg('<path d="M4 7h10M18 7h2M4 17h2M10 17h10M14 4.5v5M6 14.5v5"/>')}</button>
       ${state.owners.length ? `<button class="home-me" data-home="me" aria-label="${who ? 'Chi usa il telefono: ' + esc(who) + '. Tocca per cambiare' : 'Scegli chi usa il telefono'}">${who ? esc(who.charAt(0).toUpperCase()) : '?'}</button>` : ''}
     </header>
-    <button class="home-search" data-home="search">${svg('<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>')}<span>Cerca titolo, autore, ISBN…</span></button>
+    <button class="home-search" data-home="search">${svg('<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>')}<span>Cerca un libro o un autore…</span></button>
     ${quoteOpenHtml()}
     ${homeDiscoverHtml()}
     ${cur ? `<section class="home-reading" aria-label="Stai leggendo">
@@ -1846,6 +1849,7 @@ function greeting() {
 function renderList() {
   suggItems = [];
   renderNav();
+  if (!$('find').hidden) renderFind(); // (v114) «Nei desideri» compare subito accanto al risultato
   if (viewMode === 'home' || viewMode === 'discover' || viewMode === 'quotes') {
     if (selecting) setSelecting(false);
     visibleIds = [];
@@ -5271,7 +5275,7 @@ function hide(id) { $(id).hidden = true; scheduleBackSync(); }
    Il gesto o il tasto indietro chiude prima ciò che è aperto sopra l'elenco (anteprima, scheda,
    modulo, scanner…), poi l'elenco filtrato da un'etichetta, e solo alla fine esce dall'app.
    Si ottiene tenendo nella cronologia del browser una voce "di guardia" finché qualcosa è aperto. */
-const LAYERS = ['ed-dialog', 'foto-new', 'foto-view', 'qcard', 'qphoto', 'sugg', 'pick', 'review', 'diary', 'bulk', 'book', 'view', 'import', 'year', 'settings', 'manual', 'scanner', 'assign', 'batch', 'arrange', 'filter-sheet'];
+const LAYERS = ['ed-dialog', 'foto-new', 'foto-view', 'qcard', 'qphoto', 'sugg', 'pick', 'review', 'diary', 'bulk', 'book', 'view', 'import', 'year', 'settings', 'manual', 'find', 'scanner', 'assign', 'batch', 'arrange', 'filter-sheet'];
 let backGuard = false;
 let backPending = false;
 let backQueued = false;
@@ -5532,7 +5536,7 @@ async function init() {
   });
   $('list').addEventListener('click', (e) => {
     const h = e.target.closest('[data-home]');
-    if (h) { e.stopImmediatePropagation(); homeAction(h.dataset.home); return; }
+    if (h) { e.stopImmediatePropagation(); if (h.dataset.home === 'search') openFind(); else homeAction(h.dataset.home); return; }
     const dy = e.target.closest('[data-home-diary]');
     if (dy) { e.stopImmediatePropagation(); openDiary(state.books.find((x) => x.id === dy.dataset.homeDiary)); return; }
     const d = e.target.closest('[data-home-done]');
@@ -6475,6 +6479,7 @@ async function init() {
     const au = e.target.closest('[data-sugg-author]');
     if (au) {
       hide('sugg');
+      if (!$('find').hidden) { openFind(au.dataset.suggAuthor); return; } // dalla ricerca: tutti i libri di quell'autore
       backTo = { viewMode, filterGenre, filterList };
       viewMode = 'library'; filterGenre = 'author:' + au.dataset.suggAuthor; $('search').value = '';
       renderList(); window.scrollTo(0, 0);

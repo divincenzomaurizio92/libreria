@@ -6,10 +6,26 @@ const find = { q: '', items: [], page: 0, more: false, busy: false, failed: fals
 const HEART_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7.500-4.700-7.500-10.200A4.300 4.300 0 0 1 12 7.200a4.300 4.300 0 0 1 7.500 2.600C19.500 15.300 12 20 12 20z"/></svg>';
 
 const findSurname = (s) => norm(firstAuthor(s || '')).split(' ').pop() || '';
-// Lo stesso libro: stesso ISBN, oppure stesso titolo e autore compatibile (il titolo da solo non basta: ce ne sono di uguali).
+/* (v115) È già vostro? Conta l'ISBN (di una qualunque delle edizioni trovate) oppure titolo e autore, anche se è un'altra edizione
+   o se il sottotitolo sta scritto in un altro campo. Se si ha solo il titolo corto e il catalogo ne mostra uno più lungo
+   («Dune» e «Dune: Messia») non si può essere sicuri: si dice «Forse». */
+const findPlain = (t) => workTitle(String(t || '').replace(/[.,:;(\-–—\s]+(?:un\s+)?(?:romanzo|volume (?:primo|secondo|terzo|quarto|unico)|(?:vol(?:ume)?|libro)\.?\s*\d{1,3})\)?\s*$/i, ''));
+const findFull = (b) => (b.subtitle && !norm(b.title).includes(norm(b.subtitle)) ? findPlain(b.title + '. ' + b.subtitle) : findPlain(b.title));
+const findHead = (b) => findPlain(String(b.title || '').split(/\s*[.:(–—]\s+|\s+-\s+|\s*\(/)[0]);
+const findPlace = (b) => (b.biblioteca ? 'bib' : isOwned(b) ? 'lib' : 'wish');
+const FIND_LABEL = { lib: 'In libreria', wish: 'Nei desideri', bib: 'Dalla biblioteca' };
 function findOwn(it) {
-  const t = normTitle(it.title), a = findSurname(it.authors);
-  return state.books.find((b) => (it.isbn && b.isbn === it.isbn) || (t && normTitle(b.title) === t && (!a || !b.authors || norm(b.authors).split(' ').includes(a))));
+  const isbns = it.isbns || [it.isbn], a = findSurname(it.authors), t = findPlain(it.title), f = findFull(it), h = findHead(it);
+  const best = (L) => ['lib', 'wish', 'bib'].map((p) => L.find((b) => findPlace(b) === p)).find(Boolean) || null;
+  const byIsbn = best(state.books.filter((b) => b.isbn && isbns.includes(b.isbn)));
+  if (byIsbn) return { book: byIsbn };
+  if (!t) return null;
+  const sameAuthor = (b) => !a || !b.authors || norm(b.authors).split(' ').includes(a) || norm(it.authors).split(' ').includes(findSurname(b.authors));
+  const near = state.books.filter((b) => b.title && sameAuthor(b) && !volClash(b, { ...it, series: it.series || '' }));
+  const sure = best(near.filter((b) => { const bt = findPlain(b.title); return bt === t || findFull(b) === f; }));
+  if (sure) return { book: sure };
+  const maybe = a ? best(near.filter((b) => b.authors && (findPlain(b.title) === h || findHead(b) === t))) : null;
+  return maybe ? { book: maybe, maybe: true } : null;
 }
 function findScore(it, words, q) {
   const t = norm(it.title), a = norm(it.authors), all = ' ' + t + ' ' + norm(it.subtitle) + ' ' + a + ' ' + it.isbn;
@@ -51,7 +67,8 @@ function findMerge(list, q) {
   const nq = norm(q), words = nq.split(' ').filter(Boolean);
   if (!words.length) return list;
   const by = new Map();
-  for (const it of list) { const s = findScore(it, words, nq), k = findKey(it), o = by.get(k); if (!o || s > o.s) by.set(k, { it, s }); }
+  for (const it of list) { const s = findScore(it, words, nq), k = findKey(it), o = by.get(k); const ids = [...new Set([...(o ? o.it.isbns : []), it.isbn].filter(Boolean))];
+    if (!o || s > o.s) by.set(k, { it: { ...it, isbns: ids }, s }); else o.it.isbns = ids; }
   return [...by.values()].sort((a, b) => b.s - a.s).map((x) => x.it);
 }
 async function runFind(more) {
@@ -86,13 +103,13 @@ async function runFind(more) {
   renderFind();
 }
 function findRow(it, i) {
-  const own = findOwn(it), meta = [it.publisher, it.year, it.lang && it.lang.slice(0, 2) !== 'it' ? 'in ' + (LANG_NAMES[it.lang.slice(0, 2)] || it.lang) : ''].filter(Boolean).join(' · ');
+  const got = findOwn(it), place = got && findPlace(got.book), sure = got && !got.maybe, meta = [it.publisher, it.year, it.lang && it.lang.slice(0, 2) !== 'it' ? 'in ' + (LANG_NAMES[it.lang.slice(0, 2)] || it.lang) : ''].filter(Boolean).join(' · ');
   const color = SPINE_COLORS[hashOf(it.title || '') % SPINE_COLORS.length];
-  const label = own ? (own.biblioteca ? 'Dalla biblioteca' : isOwned(own) ? 'Ce l\'avete' : 'Nei desideri') : '';
+  const icon = place === 'wish' ? HEART_SVG : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.500l4.500 4.500L19 7.500"/></svg>';
   return `<div class="find-row"><button type="button" class="book" data-find="${i}">
       <span class="find-cover" style="background:${color};color:${inkOn(color)}"><b aria-hidden="true">${esc((it.title || '?').charAt(0))}</b>${it.cover ? `<img src="${esc(httpsUrl(it.cover))}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}</span>
-      <span class="book-info"><span class="book-title">${esc(it.title)}</span>${it.authors ? `<span class="book-author">${esc(it.authors)}</span>` : ''}${meta ? `<span class="book-meta">${esc(meta)}</span>` : ''}${label ? `<span class="book-tags"><span class="tag${own.list ? ' wish' : ''}">${label}</span></span>` : ''}</span>
-    </button>${own ? '' : `<button type="button" class="find-heart" data-find-wish="${i}" aria-label="Aggiungi ${esc(it.title)} ai desideri">${HEART_SVG}</button>`}</div>`;
+      <span class="book-info"><span class="book-title">${esc(it.title)}</span>${it.authors ? `<span class="book-author">${esc(it.authors)}</span>` : ''}${meta ? `<span class="book-meta">${esc(meta)}</span>` : ''}${got ? `<span class="book-tags"><span class="find-tag ${sure ? place : 'maybe'}">${icon}${sure ? FIND_LABEL[place] : 'Forse ' + FIND_LABEL[place].toLowerCase()}</span></span>` : ''}</span>
+    </button>${sure ? '' : `<button type="button" class="find-heart" data-find-wish="${i}" aria-label="Aggiungi ${esc(it.title)} ai desideri">${HEART_SVG}</button>`}</div>`;
 }
 function renderFind() {
   const typed = $('find-q').value.trim();
@@ -131,5 +148,5 @@ $('find-results').addEventListener('click', (e) => {
   if (!it) return;
   if (w) return addSuggToWish(it);
   const own = findOwn(it);
-  if (own) openView(own); else showSugg(it);
+  if (own && !own.maybe) openView(own.book); else showSugg(it);
 });
